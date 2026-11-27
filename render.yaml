@@ -9,9 +9,9 @@ services:
       - key: BOT_TOKEN
         sync: false
       - key: ADMIN_ID
-        sync: false
+        value: "8027972947"
       - key: ADMIN_PASSWORD
-        sync: false
+        value: "Sadek@11!!"
       - key: ADMIN_USERNAME
         value: admin
       - key: REQUIRED_CHANNEL

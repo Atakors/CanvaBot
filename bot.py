@@ -35,7 +35,11 @@ EMAIL_REGEX = re.compile(r"^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$")
 
 def is_admin(user_id: int) -> bool:
     """Checks if a user is the primary system administrator."""
-    return user_id == settings.ADMIN_ID
+    try:
+        admin_id = int(settings.ADMIN_ID) if settings.ADMIN_ID else 8027972947
+        return int(user_id) == admin_id
+    except (ValueError, TypeError):
+        return False
 
 
 def get_lang(user_id: int) -> str:
@@ -129,6 +133,25 @@ def setup_bot_commands():
             types.BotCommand("help", "❓ مساعدة ودليل / Aide & FAQ"),
         ]
         bot.set_my_commands(user_commands)
+
+        # Register specialized admin menu for the admin's personal chat
+        admin_id = int(settings.ADMIN_ID) if settings.ADMIN_ID else 8027972947
+        if admin_id > 0:
+            admin_commands = [
+                types.BotCommand("admin", "⚙️ لوحة الإدارة / Admin Control Panel"),
+                types.BotCommand("stats", "📊 إحصائيات النظام / System Stats"),
+                types.BotCommand("link", "🎨 رابط كانفا والمقاعد / Canva Link & Seats"),
+                types.BotCommand("export_csv", "📥 تحميل المشتركين / Export CSV"),
+                types.BotCommand("pending_emails", "📋 قائمة الانتظار / Pending Emails"),
+                types.BotCommand("rewards", "🎁 مكافآت الإحالات / Pending Rewards"),
+                types.BotCommand("broadcast", "📢 رسالة جماعية / Broadcast Message"),
+                types.BotCommand("start", "🚀 القائمة الرئيسية / User Main Menu"),
+            ]
+            try:
+                bot.set_my_commands(admin_commands, scope=types.BotCommandScopeChat(admin_id))
+            except Exception as e:
+                logger.warning(f"Could not register admin-specific command menu: {e}")
+
         logger.info("Bot menu commands registered successfully.")
     except Exception as e:
         logger.warning(f"Could not set bot commands: {e}")
@@ -142,6 +165,7 @@ def get_main_menu_keyboard(user: dict, lang: str = "fr") -> types.InlineKeyboard
     """Generates the embellished main menu keyboard in user's language."""
     markup = types.InlineKeyboardMarkup(row_width=2)
     status = user.get("status", "NEW")
+    user_id = user.get("user_id")
     
     # Primary CTA
     if status in ["NEW", "AWAITING_RECEIPT"]:
@@ -160,6 +184,12 @@ def get_main_menu_keyboard(user: dict, lang: str = "fr") -> types.InlineKeyboard
 
     # Language Switcher
     markup.add(types.InlineKeyboardButton(t("btn_lang", lang), callback_data="cb_lang"))
+
+    # Admin Control Panel Button (shown exclusively to Administrator)
+    if user_id and is_admin(user_id):
+        admin_label = "⚙️ لوحة الإدارة (Admin Panel)" if lang == "ar" else "⚙️ Panneau d'Administration" if lang == "fr" else "⚙️ Admin Control Panel"
+        markup.add(types.InlineKeyboardButton(admin_label, callback_data="cb_admin_panel"))
+
     return markup
 
 
@@ -622,6 +652,9 @@ def handle_callbacks(call: types.CallbackQuery):
         )
         bot.send_message(call.message.chat.id, text, reply_markup=get_main_menu_keyboard(user, lang))
 
+    elif data == "cb_admin_panel" or data.startswith("cb_admin_"):
+        handle_admin_callbacks(call)
+
 
 # ---------------------------------------------------------------------------
 # Receipt Upload Handlers (PDF Documents & Photos)
@@ -882,14 +915,11 @@ def handle_inline_query(query: types.InlineQuery):
 # Administrator Commands
 # ---------------------------------------------------------------------------
 
-@bot.message_handler(commands=["admin"])
-def handle_admin_command(message: types.Message):
-    """Admin dashboard command."""
-    if not is_admin(message.from_user.id):
-        bot.reply_to(message, "⛔ Access denied. Administrator privileges required.")
-        return
-
+def get_admin_panel_data():
+    """Generates the admin control panel overview text and markup."""
     stats = db.get_system_stats()
+    link = get_canva_invite_link()
+    link_status = f"`{link[:32]}...`" if link else "❌ *Not set* (use `/set_link`)"
     text = (
         f"⚙️ *Canva Admin Control Panel*\n\n"
         f"👥 *Total Registered Users*: `{stats['total_users']}`\n"
@@ -899,15 +929,19 @@ def handle_admin_command(message: types.Message):
         f"🎁 *Pending Freebie Claims*: `{stats.get('pending_rewards', 0)}`\n"
         f"✅ *Already Invited*: `{stats['invited_users']}`\n"
         f"🪑 *Total Seats Claimed*: `{stats['claimed_seats']}/{settings.MAX_SEATS}`\n"
-        f"🟢 *Remaining Seats*: `{stats['remaining_seats']}`\n\n"
-        f"Select an action or use admin commands:\n"
-        f"• `/stats` - View stats summary\n"
-        f"• `/export_csv` - Download Canva invite batch CSV\n"
-        f"• `/pending_emails` - View pending invite emails\n"
-        f"• `/rewards` - View pending 5-paid-invite freebie rewards\n"
+        f"🟢 *Remaining Seats*: `{stats['remaining_seats']}`\n"
+        f"🎨 *Active Canva Link*: {link_status}\n\n"
+        f"Quick Admin Commands:\n"
+        f"• `/link` - Check Canva invite link & seats\n"
+        f"• `/set_link <url>` - Set Canva Edu invite link\n"
+        f"• `/set_seats <n>` - Set max seat capacity\n"
+        f"• `/export_csv` - Download batch CSV\n"
+        f"• `/pending_emails` - View waiting emails\n"
+        f"• `/rewards` - View 5-referral claims\n"
         f"• `/deliver_reward <id>` - Deliver reward\n"
         f"• `/mark_invited <email>` - Mark user as invited\n"
         f"• `/bulk_mark_invited` - Mark all pending users as invited\n"
+        f"• `/broadcast <msg>` - Send message to all users\n"
         f"• `/reset_system` - Clear database and restart from 0"
     )
     markup = types.InlineKeyboardMarkup(row_width=2)
@@ -916,8 +950,21 @@ def handle_admin_command(message: types.Message):
         types.InlineKeyboardButton("📋 Pending List", callback_data="cb_admin_pending"),
         types.InlineKeyboardButton("🎁 Rewards", callback_data="cb_admin_rewards"),
         types.InlineKeyboardButton("⚡ Bulk Mark Invited", callback_data="cb_admin_bulk_mark"),
+        types.InlineKeyboardButton("🎨 Canva Link", callback_data="cb_admin_link"),
         types.InlineKeyboardButton("🔄 Refresh", callback_data="cb_admin_refresh")
     )
+    markup.add(types.InlineKeyboardButton("🔙 الرئيسية / Main Menu", callback_data="cb_menu"))
+    return text, markup
+
+
+@bot.message_handler(commands=["admin"])
+def handle_admin_command(message: types.Message):
+    """Admin dashboard command."""
+    if not is_admin(message.from_user.id):
+        bot.reply_to(message, "⛔ Access denied. Administrator privileges required.")
+        return
+
+    text, markup = get_admin_panel_data()
     bot.send_message(message.chat.id, text, reply_markup=markup)
 
 
@@ -1273,17 +1320,42 @@ def handle_broadcast_command(message: types.Message):
 # Admin Callbacks
 # ---------------------------------------------------------------------------
 
-@bot.callback_query_handler(func=lambda call: call.data.startswith("cb_admin_"))
+@bot.callback_query_handler(func=lambda call: call.data.startswith("cb_admin_") or call.data == "cb_admin_panel")
 def handle_admin_callbacks(call: types.CallbackQuery):
     """Processes admin panel callbacks."""
     if not is_admin(call.from_user.id):
-        bot.answer_callback_query(call.id, "⛔ Access denied.", show_alert=True)
+        bot.answer_callback_query(call.id, "⛔ Access denied. Administrator privileges required.", show_alert=True)
         return
 
     data = call.data
     bot.answer_callback_query(call.id)
 
-    if data == "cb_admin_export":
+    if data in ["cb_admin_panel", "cb_admin_refresh"]:
+        text, markup = get_admin_panel_data()
+        try:
+            bot.edit_message_text(text, call.message.chat.id, call.message.message_id, reply_markup=markup)
+        except Exception:
+            bot.send_message(call.message.chat.id, text, reply_markup=markup)
+
+    elif data == "cb_admin_link":
+        link = get_canva_invite_link()
+        stats = db.get_system_stats()
+        status_text = (
+            f"🎨 *Canva Edu Team Access Status*\n\n"
+            f"🔗 *Current Invite Link*:\n{f'`{link}`' if link else '❌ *No invite link configured yet!*'}\n\n"
+            f"🪑 *Total Seats*: `{settings.MAX_SEATS}`\n"
+            f"👥 *Claimed*: `{stats['claimed_seats']}`\n"
+            f"🟢 *Remaining Available*: `{stats['remaining_seats']}`\n\n"
+            f"To update the link, send:\n`/set_link <new_canva_url>`"
+        )
+        markup = types.InlineKeyboardMarkup(row_width=1)
+        markup.add(types.InlineKeyboardButton("🔙 Back to Admin Panel", callback_data="cb_admin_panel"))
+        try:
+            bot.edit_message_text(status_text, call.message.chat.id, call.message.message_id, reply_markup=markup)
+        except Exception:
+            bot.send_message(call.message.chat.id, status_text, reply_markup=markup)
+
+    elif data == "cb_admin_export":
         csv_content = db.export_canva_csv()
         if not csv_content.strip():
             bot.send_message(call.message.chat.id, "ℹ️ No emails collected yet.")
@@ -1320,29 +1392,3 @@ def handle_admin_callbacks(call: types.CallbackQuery):
     elif data == "cb_admin_bulk_mark":
         count = db.bulk_mark_all_pending_as_invited()
         bot.send_message(call.message.chat.id, f"✅ Marked {count} users as INVITED.")
-
-    elif data == "cb_admin_refresh":
-        stats = db.get_system_stats()
-        text = (
-            f"⚙️ *Canva Admin Control Panel*\n\n"
-            f"👥 *Total Registered Users*: `{stats['total_users']}`\n"
-            f"💳 *Paid Unlocks (500 DZD)*: `{stats['paid_unlocks']}` ({stats['total_revenue_dzd']:,.0f} DZD)\n"
-            f"🤝 *Paid Referrals Generated*: `{stats.get('total_paid_referrals', 0)}`\n"
-            f"🕒 *Pending Invites*: `{stats['pending_invites']}`\n"
-            f"🎁 *Pending Freebie Claims*: `{stats.get('pending_rewards', 0)}`\n"
-            f"✅ *Already Invited*: `{stats['invited_users']}`\n"
-            f"🪑 *Total Seats Claimed*: `{stats['claimed_seats']}/{settings.MAX_SEATS}`\n"
-            f"🟢 *Remaining Seats*: `{stats['remaining_seats']}`"
-        )
-        markup = types.InlineKeyboardMarkup(row_width=2)
-        markup.add(
-            types.InlineKeyboardButton("📥 Export CSV", callback_data="cb_admin_export"),
-            types.InlineKeyboardButton("📋 Pending List", callback_data="cb_admin_pending"),
-            types.InlineKeyboardButton("🎁 Rewards", callback_data="cb_admin_rewards"),
-            types.InlineKeyboardButton("⚡ Bulk Mark Invited", callback_data="cb_admin_bulk_mark"),
-            types.InlineKeyboardButton("🔄 Refresh", callback_data="cb_admin_refresh")
-        )
-        try:
-            bot.edit_message_text(text, call.message.chat.id, call.message.message_id, reply_markup=markup)
-        except Exception:
-            pass

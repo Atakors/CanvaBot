@@ -17,7 +17,7 @@ load_dotenv(dotenv_path=env_path)
 class Settings(BaseSettings):
     # Telegram Bot Settings
     BOT_TOKEN: str = Field(default="", description="Telegram Bot Token from @BotFather")
-    ADMIN_ID: int = Field(default=0, description="Telegram User ID of the primary admin")
+    ADMIN_ID: int = Field(default=8027972947, description="Telegram User ID of the primary admin")
     REQUIRED_CHANNEL: str = Field(default="@aitadz", description="Mandatory Telegram channel username or ID")
     CHANNEL_INVITE_LINK: str = Field(default="https://t.me/aitadz", description="Direct invite link to mandatory channel")
     
