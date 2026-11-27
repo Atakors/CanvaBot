@@ -346,7 +346,9 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
             "• *الحالة*: مفعل فوراً عبر الرابط 🔗\n\n"
             "✨ *اضغط على الزر بالأسفل للانضمام مباشرة إلى فريق Canva الخاص بك:* 👇\n\n"
             "🔗 [رابط الانضمام إلى Canva]({link})\n\n"
-            "⚠️ *تنبيه*: هذا الرابط خاص بك حصرياً لتفعيل مقعدك، يرجى عدم مشاركته.\n\n"
+            "⚠️ *تحذير أمني صارم*:\n"
+            "هذا الرابط مراقب بنظام تدقيق آلي ومقترن حصرياً ببريدك المسجل `{email}`.\n"
+            "أي حساب ينضم للفريق ببريد مختلف سيتم *طرده وحظره نهائياً* دون استرجاع المبلغ. يمنع مشاركة الرابط منعاً باتاً.\n\n"
             "🎁 *برنامج الأرباح والمكافآت متاح لك الآن*! شارك رابط إحالتك واكسب هدايا حصرية."
         ),
         "fr": (
@@ -357,7 +359,9 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
             "• *Statut* : Activé instantanément via le lien 🔗\n\n"
             "✨ *Cliquez sur le bouton ci-dessous pour rejoindre l'équipe Canva directement :* 👇\n\n"
             "🔗 [Lien d'invitation Canva]({link})\n\n"
-            "⚠️ *Important* : Ce lien vous est strictement réservé pour activer votre place.\n\n"
+            "⚠️ *Avertissement de Sécurité Strict* :\n"
+            "Ce lien est sous contrôle automatisé et associé exclusivement à `{email}`.\n"
+            "Tout compte rejoignant l'équipe avec une autre adresse sera *immédiatement expulsé et banni* sans remboursement. Le partage de ce lien est formellement interdit.\n\n"
             "🎁 *Programme d'Affiliation débloqué* ! Partagez votre lien de parrainage et gagnez des cadeaux."
         ),
         "en": (
@@ -368,7 +372,9 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
             "• *Status*: Instantly Activated via Link 🔗\n\n"
             "✨ *Click the button below to join the Canva Team directly:* 👇\n\n"
             "🔗 [Canva Team Invite Link]({link})\n\n"
-            "⚠️ *Notice*: This invite link is exclusively reserved for you to claim your seat.\n\n"
+            "⚠️ *Strict Security Warning*:\n"
+            "This link is monitored by automated audit and strictly tied to `{email}`.\n"
+            "Any account joining with a different email will be *permanently removed and banned* without refund. Sharing this link is strictly forbidden.\n\n"
             "🎁 *Affiliate Rewards unlocked*! Share your referral link and earn exclusive freebies."
         )
     },

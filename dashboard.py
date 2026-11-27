@@ -70,6 +70,10 @@ class BulkImportRequest(BaseModel):
     raw_text: str
 
 
+class MemberAuditRequest(BaseModel):
+    emails_text: str
+
+
 class ConfigUpdateRequest(BaseModel):
     payment_amount: Optional[float] = None
     target_rip: Optional[str] = None
@@ -269,6 +273,52 @@ def bulk_import_invited_api(payload: BulkImportRequest, username: str = Depends(
         "status": "success",
         "updated_count": updated_count,
         "total_parsed": len(unique_emails)
+    }
+
+
+@app.post("/api/audit-members")
+def audit_members_api(payload: MemberAuditRequest, username: str = Depends(authenticate_admin)):
+    """
+    Audits a list of emails currently in the Canva team against authorized users in the database.
+    Identifies unauthorized / leaked members who joined without paying.
+    """
+    found_emails = re.findall(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+", payload.emails_text)
+    if not found_emails:
+        raise HTTPException(status_code=400, detail="No valid email addresses found in submitted text.")
+
+    unique_canva_emails = sorted(list(set(e.lower() for e in found_emails)))
+    conn = db.get_connection()
+    with conn:
+        db_users = conn.execute("SELECT email, status, unlock_method, user_id FROM users WHERE email IS NOT NULL").fetchall()
+
+    db_email_map = {u["email"].lower(): dict(u) for u in db_users if u["email"]}
+
+    authorized = []
+    unauthorized = []
+
+    for email in unique_canva_emails:
+        if email in db_email_map:
+            authorized.append({
+                "email": email,
+                "status": db_email_map[email]["status"],
+                "user_id": db_email_map[email]["user_id"],
+                "authorized": True
+            })
+        else:
+            unauthorized.append({
+                "email": email,
+                "authorized": False,
+                "reason": "Not in database (unauthorized / leaked link)"
+            })
+
+    return {
+        "status": "success",
+        "total_checked": len(unique_canva_emails),
+        "authorized_count": len(authorized),
+        "unauthorized_count": len(unauthorized),
+        "unauthorized_emails": [u["email"] for u in unauthorized],
+        "authorized": authorized,
+        "unauthorized": unauthorized
     }
 
 
