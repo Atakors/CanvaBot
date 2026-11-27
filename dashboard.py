@@ -679,8 +679,19 @@ def admin_dashboard(request: Request, username: str = Depends(authenticate_admin
                     <i class="fa-solid fa-code text-cyan-400"></i>
                     <span class="hidden sm:inline">JSON Dump</span>
                 </a>
-                <button onclick="window.location.reload()" class="bg-gray-800 hover:bg-gray-700 text-gray-300 border border-gray-700 p-2 rounded-lg text-xs transition" title="Refresh Dashboard">
-                    <i class="fa-solid fa-rotate"></i>
+                <!-- Live Realtime Sync Status -->
+                <div class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-gray-900 border border-gray-800 text-xs text-emerald-400 font-mono shadow-inner">
+                    <span class="relative flex h-2 w-2">
+                        <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" id="livePingDot"></span>
+                        <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                    </span>
+                    <span id="liveStatusText">Live (5s)</span>
+                    <button onclick="toggleLiveSync()" id="liveToggleBtn" class="ml-1 text-gray-400 hover:text-white transition" title="Pause / Resume Real-Time Sync">
+                        <i class="fa-solid fa-pause text-[10px]" id="liveToggleIcon"></i>
+                    </button>
+                </div>
+                <button onclick="refreshAllDataLive(true)" class="bg-gray-800 hover:bg-gray-700 text-gray-300 border border-gray-700 p-2 rounded-lg text-xs transition" title="Refresh Live Data Now">
+                    <i class="fa-solid fa-rotate" id="manualRefreshIcon"></i>
                 </button>
             </div>
         </div>
@@ -701,19 +712,20 @@ def admin_dashboard(request: Request, username: str = Depends(authenticate_admin
                     <p class="text-sm text-gray-400 mt-1">Real-time allocation of verified users and pending invitations.</p>
                 </div>
                 <div class="text-right">
-                    <span class="text-3xl font-extrabold text-teal-400">{stats['claimed_seats']}</span>
+                    <input type="hidden" id="statMaxSeatsHidden" value="{active_max_seats}">
+                    <span class="text-3xl font-extrabold text-teal-400" id="kpiClaimedSeats">{stats['claimed_seats']}</span>
                     <span class="text-gray-500 text-lg">/ {active_max_seats}</span>
-                    <p class="text-xs text-gray-400">{stats['remaining_seats']} seats available</p>
+                    <p class="text-xs text-gray-400" id="kpiRemainingSeats">{stats['remaining_seats']} seats available</p>
                 </div>
             </div>
 
             <!-- Progress Bar -->
             <div class="w-full bg-gray-800 rounded-full h-3.5 overflow-hidden p-0.5">
-                <div class="canva-btn h-full rounded-full transition-all duration-500" style="width: {pct_claimed:.1f}%"></div>
+                <div class="canva-btn h-full rounded-full transition-all duration-500" id="kpiProgressBar" style="width: {pct_claimed:.1f}%"></div>
             </div>
             <div class="flex justify-between items-center text-xs text-gray-400 mt-2 font-mono">
                 <span>0 Seats</span>
-                <span>{pct_claimed:.1f}% Claimed</span>
+                <span id="kpiPctClaimed">{pct_claimed:.1f}% Claimed</span>
                 <span>{active_max_seats} Seats</span>
             </div>
         </div>
@@ -724,7 +736,7 @@ def admin_dashboard(request: Request, username: str = Depends(authenticate_admin
             <div class="bg-gray-900 border border-gray-800 rounded-xl p-5 flex items-center justify-between">
                 <div>
                     <p class="text-xs font-medium text-gray-400 uppercase tracking-wider">Total Users</p>
-                    <p class="text-2xl font-bold text-white mt-1">{stats['total_users']}</p>
+                    <p class="text-2xl font-bold text-white mt-1" id="kpiTotalUsers">{stats['total_users']}</p>
                     <p class="text-xs text-gray-500 mt-1">Joined bot</p>
                 </div>
                 <div class="w-12 h-12 rounded-xl bg-blue-500/10 text-blue-400 flex items-center justify-center text-xl">
@@ -735,8 +747,8 @@ def admin_dashboard(request: Request, username: str = Depends(authenticate_admin
             <div class="bg-gray-900 border border-gray-800 rounded-xl p-5 flex items-center justify-between">
                 <div>
                     <p class="text-xs font-medium text-gray-400 uppercase tracking-wider">Paid via BaridiMob</p>
-                    <p class="text-2xl font-bold text-emerald-400 mt-1">{stats['paid_unlocks']}</p>
-                    <p class="text-xs text-gray-500 mt-1">{stats['total_revenue_dzd']:,.0f} DZD verified</p>
+                    <p class="text-2xl font-bold text-emerald-400 mt-1" id="kpiPaidUnlocks">{stats['paid_unlocks']}</p>
+                    <p class="text-xs text-gray-500 mt-1" id="kpiTotalRevenue">{stats['total_revenue_dzd']:,.0f} DZD verified</p>
                 </div>
                 <div class="w-12 h-12 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center text-xl">
                     <i class="fa-solid fa-receipt"></i>
@@ -746,7 +758,7 @@ def admin_dashboard(request: Request, username: str = Depends(authenticate_admin
             <div class="bg-gray-900 border border-gray-800 rounded-xl p-5 flex items-center justify-between">
                 <div>
                     <p class="text-xs font-medium text-gray-400 uppercase tracking-wider">Paid Referrals</p>
-                    <p class="text-2xl font-bold text-purple-400 mt-1">{stats.get('total_paid_referrals', 0)}</p>
+                    <p class="text-2xl font-bold text-purple-400 mt-1" id="kpiPaidReferrals">{stats.get('total_paid_referrals', 0)}</p>
                     <p class="text-xs text-gray-500 mt-1">Paying members invited</p>
                 </div>
                 <div class="w-12 h-12 rounded-xl bg-purple-500/10 text-purple-400 flex items-center justify-center text-xl">
@@ -757,7 +769,7 @@ def admin_dashboard(request: Request, username: str = Depends(authenticate_admin
             <div class="bg-gray-900 border border-gray-800 rounded-xl p-5 flex items-center justify-between">
                 <div>
                     <p class="text-xs font-medium text-gray-400 uppercase tracking-wider">Pending Freebies</p>
-                    <p class="text-2xl font-bold text-amber-400 mt-1">{stats.get('pending_rewards', 0)}</p>
+                    <p class="text-2xl font-bold text-amber-400 mt-1" id="kpiPendingRewards">{stats.get('pending_rewards', 0)}</p>
                     <p class="text-xs text-gray-500 mt-1">{stats.get('delivered_rewards', 0)} delivered</p>
                 </div>
                 <div class="w-12 h-12 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center text-xl">
@@ -772,12 +784,12 @@ def admin_dashboard(request: Request, username: str = Depends(authenticate_admin
             <button onclick="switchTab('queue')" id="tabBtn-queue" class="tab-btn px-4 py-2.5 rounded-xl font-semibold text-xs border flex items-center gap-2 transition whitespace-nowrap">
                 <i class="fa-solid fa-clock"></i>
                 <span>Canva Queue</span>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">{len(pending_users)}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30" id="tabCountQueue">{len(pending_users)}</span>
             </button>
             <button onclick="switchTab('users')" id="tabBtn-users" class="tab-btn px-4 py-2.5 rounded-xl font-semibold text-xs border flex items-center gap-2 transition whitespace-nowrap">
                 <i class="fa-solid fa-users"></i>
                 <span>Users Directory (CRUD)</span>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/20 text-blue-300 border border-blue-500/30">{len(all_users)}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/20 text-blue-300 border border-blue-500/30" id="tabCountUsers">{len(all_users)}</span>
             </button>
             <button onclick="switchTab('broadcast')" id="tabBtn-broadcast" class="tab-btn px-4 py-2.5 rounded-xl font-semibold text-xs border flex items-center gap-2 transition whitespace-nowrap">
                 <i class="fa-solid fa-bullhorn text-cyan-400"></i>
@@ -887,10 +899,10 @@ def admin_dashboard(request: Request, username: str = Depends(authenticate_admin
                     <div class="flex flex-wrap items-center gap-2.5">
                         <div class="relative">
                             <i class="fa-solid fa-magnifying-glass absolute left-3 top-2.5 text-xs text-gray-500"></i>
-                            <input type="text" id="userSearch" placeholder="Search ID, username, email..." oninput="filterUsersTable()" 
+                            <input type="text" id="userSearch" placeholder="Search ID, username, email..." oninput="handleUserSearchInput()" 
                                 class="bg-gray-950 border border-gray-800 text-xs rounded-lg pl-8 pr-3 py-2 text-gray-200 placeholder-gray-500 focus:outline-none focus:border-purple-500 w-44 sm:w-56 transition">
                         </div>
-                        <select id="statusFilter" onchange="filterUsersTable()"
+                        <select id="statusFilter" onchange="fetchUsersRealtime()"
                             class="bg-gray-950 border border-gray-800 text-xs rounded-lg px-3 py-2 text-gray-300 focus:outline-none focus:border-purple-500 transition">
                             <option value="">All Statuses</option>
                             <option value="NEW">NEW</option>
@@ -1520,10 +1532,82 @@ def admin_dashboard(request: Request, username: str = Depends(authenticate_admin
             if (badge) badge.textContent = `${{visible}} pending`;
         }}
 
-        // Filter Users Table
-        function filterUsersTable() {{
-            const query = (document.getElementById('userSearch').value || '').trim().toLowerCase();
-            const statusFilter = (document.getElementById('statusFilter').value || '').trim().toUpperCase();
+        // Utility: HTML Escaping
+        function escapeHtml(str) {{
+            if (str === null || str === undefined) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }}
+
+        // Live Real-Time Data Sync
+        let liveSyncInterval = null;
+        let isLiveSyncActive = true;
+        let isFetchingRealtime = false;
+
+        function startLiveSync() {{
+            if (liveSyncInterval) clearInterval(liveSyncInterval);
+            liveSyncInterval = setInterval(async () => {{
+                if (!isLiveSyncActive || isFetchingRealtime) return;
+                await refreshAllDataLive(false);
+            }}, 5000);
+        }}
+
+        function toggleLiveSync() {{
+            isLiveSyncActive = !isLiveSyncActive;
+            const icon = document.getElementById('liveToggleIcon');
+            const text = document.getElementById('liveStatusText');
+            const ping = document.getElementById('livePingDot');
+            if (isLiveSyncActive) {{
+                if (icon) icon.className = 'fa-solid fa-pause text-[10px]';
+                if (text) text.textContent = 'Live (5s)';
+                if (ping) ping.classList.remove('hidden');
+                showToast('Real-time sync resumed (5s interval)', 'info');
+                refreshAllDataLive(false);
+            }} else {{
+                if (icon) icon.className = 'fa-solid fa-play text-[10px]';
+                if (text) text.textContent = 'Paused';
+                if (ping) ping.classList.add('hidden');
+                showToast('Real-time sync paused', 'warning');
+            }}
+        }}
+
+        async function refreshAllDataLive(showFeedback = false) {{
+            if (isFetchingRealtime) return;
+            isFetchingRealtime = true;
+            const icon = document.getElementById('manualRefreshIcon');
+            if (icon) icon.classList.add('fa-spin');
+
+            try {{
+                await Promise.all([
+                    fetchUsersRealtime(),
+                    fetchStatsRealtime(),
+                    fetchPendingQueueRealtime()
+                ]);
+                if (showFeedback) showToast('Live data refreshed!', 'success');
+            }} catch (err) {{
+                console.error('Real-time sync failed:', err);
+            }} finally {{
+                if (icon) icon.classList.remove('fa-spin');
+                isFetchingRealtime = false;
+            }}
+        }}
+
+        let searchDebounceTimer = null;
+        function handleUserSearchInput() {{
+            filterUsersTableLocal();
+            clearTimeout(searchDebounceTimer);
+            searchDebounceTimer = setTimeout(() => {{
+                fetchUsersRealtime();
+            }}, 350);
+        }}
+
+        function filterUsersTableLocal() {{
+            const query = (document.getElementById('userSearch')?.value || '').trim().toLowerCase();
+            const statusFilter = (document.getElementById('statusFilter')?.value || '').trim().toUpperCase();
             const rows = document.querySelectorAll('.user-row');
             let visibleCount = 0;
 
@@ -1545,6 +1629,218 @@ def admin_dashboard(request: Request, username: str = Depends(authenticate_admin
             const badge = document.getElementById('userCountBadge');
             if (badge) badge.textContent = visibleCount;
         }}
+
+        function filterUsersTable() {{
+            filterUsersTableLocal();
+        }}
+
+        async function fetchUsersRealtime() {{
+            const query = (document.getElementById('userSearch')?.value || '').trim();
+            const statusFilter = (document.getElementById('statusFilter')?.value || '').trim();
+
+            let url = '/api/users?limit=300';
+            if (query) url += `&search=${{encodeURIComponent(query)}}`;
+            if (statusFilter) url += `&status=${{encodeURIComponent(statusFilter)}}`;
+
+            try {{
+                const res = await fetch(url);
+                if (!res.ok) return;
+                const data = await res.json();
+                const users = data.users || [];
+
+                const badge = document.getElementById('userCountBadge');
+                if (badge) badge.textContent = users.length;
+                const tabBadge = document.getElementById('tabCountUsers');
+                if (tabBadge && !query && !statusFilter) tabBadge.textContent = users.length;
+
+                const tbody = document.getElementById('usersTbody');
+                if (!tbody) return;
+
+                if (users.length === 0) {{
+                    tbody.innerHTML = `
+                        <tr>
+                            <td colspan="7" class="px-6 py-12 text-center text-gray-500">
+                                <i class="fa-solid fa-user-slash text-3xl text-gray-600 mb-2 block"></i>
+                                <p class="font-medium text-gray-400">No users found</p>
+                                <p class="text-xs text-gray-500 mt-1">Try adjusting your search query or status filter.</p>
+                            </td>
+                        </tr>
+                    `;
+                    return;
+                }}
+
+                const statusBadges = {{
+                    'NEW': '<span class="px-2 py-0.5 rounded text-xs bg-gray-800 text-gray-300 border border-gray-700">NEW</span>',
+                    'AWAITING_RECEIPT': '<span class="px-2 py-0.5 rounded text-xs bg-yellow-900/60 text-yellow-300 border border-yellow-700/50">AWAITING RECEIPT</span>',
+                    'AWAITING_EMAIL': '<span class="px-2 py-0.5 rounded text-xs bg-cyan-900/60 text-cyan-300 border border-cyan-700/50">AWAITING EMAIL</span>',
+                    'PENDING_INVITE': '<span class="px-2 py-0.5 rounded text-xs bg-amber-900/60 text-amber-300 border border-amber-600/50 font-bold">READY TO INVITE</span>',
+                    'INVITED': '<span class="px-2 py-0.5 rounded text-xs bg-emerald-900/60 text-emerald-300 border border-emerald-600/50 font-bold">ACTIVE INVITED</span>'
+                }};
+
+                let html = '';
+                users.forEach(u => {{
+                    const badge = statusBadges[u.status] || `<span class="px-2 py-0.5 rounded text-xs bg-gray-800 text-gray-300 border border-gray-700">${{escapeHtml(u.status)}}</span>`;
+                    const uname = u.username ? `@${{escapeHtml(u.username)}}` : '—';
+                    const firstN = u.first_name ? escapeHtml(u.first_name) : '';
+                    const emailVal = u.email ? escapeHtml(u.email) : '—';
+                    const methodBadge = `${{escapeHtml(u.unlock_method || 'PAID')}} • ${{u.paid_referrals_count || 0}} Paid`;
+                    const searchCorpus = `${{u.user_id}} ${{u.username || ''}} ${{u.first_name || ''}} ${{u.email || ''}} ${{u.status}}`.toLowerCase();
+
+                    let quickInviteBtn = '';
+                    if (u.status === 'PENDING_INVITE' && u.email) {{
+                        quickInviteBtn = `
+                            <button onclick="markInvited('${{escapeHtml(u.email)}}')" class="p-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 border border-amber-500/30 text-xs transition" title="Mark as Invited">
+                                <i class="fa-solid fa-check"></i>
+                            </button>
+                        `;
+                    }}
+
+                    html += `
+                        <tr class="user-row hover:bg-gray-800/40 transition" data-status="${{escapeHtml(u.status)}}" data-search="${{escapeHtml(searchCorpus)}}">
+                            <td class="px-5 py-3 font-mono text-xs text-purple-300 font-semibold">${{u.user_id}}</td>
+                            <td class="px-5 py-3 font-medium text-white">
+                                <div>${{uname}}</div>
+                                <div class="text-xs text-gray-400 font-normal">${{firstN}}</div>
+                            </td>
+                            <td class="px-5 py-3 text-white font-mono text-xs">${{emailVal}}</td>
+                            <td class="px-5 py-3">${{badge}}</td>
+                            <td class="px-5 py-3 text-xs text-gray-300">
+                                <span class="px-2 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-700/60 font-mono">
+                                    ${{methodBadge}}
+                                </span>
+                            </td>
+                            <td class="px-5 py-3 text-xs text-gray-400">${{u.created_at || '—'}}</td>
+                            <td class="px-5 py-3 text-right">
+                                <div class="inline-flex items-center gap-1.5 justify-end">
+                                    ${{quickInviteBtn}}
+                                    <button onclick="openEditUserModal(${{u.user_id}})" class="p-1.5 rounded-lg bg-gray-800 hover:bg-cyan-950/60 text-cyan-400 hover:text-cyan-300 border border-gray-700/60 text-xs transition" title="Edit User">
+                                        <i class="fa-solid fa-pen-to-square"></i>
+                                    </button>
+                                    <button onclick="deleteUser(${{u.user_id}}, '${{escapeHtml(u.username || u.user_id)}}')" class="p-1.5 rounded-lg bg-gray-800 hover:bg-red-950/60 text-red-400 hover:text-red-300 border border-gray-700/60 text-xs transition" title="Delete User">
+                                        <i class="fa-solid fa-trash-can"></i>
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                    `;
+                }});
+
+                tbody.innerHTML = html;
+            }} catch (err) {{
+                console.error('Error in fetchUsersRealtime:', err);
+            }}
+        }}
+
+        async function fetchStatsRealtime() {{
+            try {{
+                const res = await fetch('/api/stats');
+                if (!res.ok) return;
+                const stats = await res.json();
+
+                const elTotalUsers = document.getElementById('kpiTotalUsers');
+                if (elTotalUsers) elTotalUsers.textContent = stats.total_users;
+
+                const elPaidUnlocks = document.getElementById('kpiPaidUnlocks');
+                if (elPaidUnlocks) elPaidUnlocks.textContent = stats.paid_unlocks;
+
+                const elTotalRevenue = document.getElementById('kpiTotalRevenue');
+                if (elTotalRevenue) elTotalRevenue.textContent = `${{Number(stats.total_revenue_dzd || 0).toLocaleString()}} DZD verified`;
+
+                const elPaidReferrals = document.getElementById('kpiPaidReferrals');
+                if (elPaidReferrals) elPaidReferrals.textContent = stats.total_paid_referrals || 0;
+
+                const elPendingRewards = document.getElementById('kpiPendingRewards');
+                if (elPendingRewards) elPendingRewards.textContent = stats.pending_rewards || 0;
+
+                const elClaimedSeats = document.getElementById('kpiClaimedSeats');
+                if (elClaimedSeats) elClaimedSeats.textContent = stats.claimed_seats;
+
+                const elRemainingSeats = document.getElementById('kpiRemainingSeats');
+                if (elRemainingSeats) elRemainingSeats.textContent = `${{stats.remaining_seats}} seats available`;
+
+                const maxSeats = parseInt(document.getElementById('statMaxSeatsHidden')?.value || 500);
+                const pct = Math.min(100, (stats.claimed_seats / maxSeats) * 100);
+                const elProgressBar = document.getElementById('kpiProgressBar');
+                if (elProgressBar) elProgressBar.style.width = `${{pct.toFixed(1)}}%`;
+
+                const elPctClaimed = document.getElementById('kpiPctClaimed');
+                if (elPctClaimed) elPctClaimed.textContent = `${{pct.toFixed(1)}}% Claimed`;
+            }} catch (err) {{
+                console.error('Error in fetchStatsRealtime:', err);
+            }}
+        }}
+
+        async function fetchPendingQueueRealtime() {{
+            try {{
+                const res = await fetch('/api/users?status=PENDING_INVITE&limit=100');
+                if (!res.ok) return;
+                const data = await res.json();
+                const pending = data.users || [];
+
+                const tabBadge = document.getElementById('tabCountQueue');
+                if (tabBadge) tabBadge.textContent = pending.length;
+
+                const queueCount = document.getElementById('queueCountBadge');
+                if (queueCount) queueCount.textContent = `${{pending.length}} pending`;
+
+                const qSearch = (document.getElementById('queueSearch')?.value || '').trim();
+                if (qSearch) return;
+
+                const tbody = document.getElementById('queueTbody');
+                if (!tbody) return;
+
+                if (pending.length === 0) {{
+                    tbody.innerHTML = `
+                        <tr>
+                            <td colspan="6" class="px-6 py-12 text-center text-gray-500">
+                                <i class="fa-solid fa-circle-check text-3xl text-emerald-500/60 mb-2 block"></i>
+                                <p class="font-medium text-gray-400">Queue is completely empty!</p>
+                                <p class="text-xs text-gray-500 mt-1">All verified users have been invited to Canva.</p>
+                            </td>
+                        </tr>
+                    `;
+                    return;
+                }}
+
+                let html = '';
+                pending.forEach(u => {{
+                    const uname = u.username ? `@${{escapeHtml(u.username)}}` : `ID: ${{u.user_id}}`;
+                    const trackBadge = u.unlock_method === 'PAID'
+                        ? '<span class="px-2 py-0.5 rounded text-xs font-semibold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">Paid</span>'
+                        : '<span class="px-2 py-0.5 rounded text-xs font-semibold bg-purple-500/20 text-purple-400 border border-purple-500/30">Referral</span>';
+                    const emailVal = escapeHtml(u.email || '');
+                    const searchStr = `${{emailVal}} ${{uname}} ${{u.tx_id || ''}}`.toLowerCase();
+
+                    html += `
+                        <tr class="queue-row hover:bg-gray-800/40 transition" data-search="${{searchStr}}">
+                            <td class="px-5 py-3.5 font-medium text-white flex items-center gap-2">
+                                <i class="fa-regular fa-envelope text-purple-400"></i>
+                                <span class="font-mono text-sm">${{emailVal}}</span>
+                            </td>
+                            <td class="px-5 py-3.5 text-xs text-gray-300">${{uname}}</td>
+                            <td class="px-5 py-3.5">${{trackBadge}}</td>
+                            <td class="px-5 py-3.5 font-mono text-xs text-gray-400">${{escapeHtml(u.tx_id || '—')}}</td>
+                            <td class="px-5 py-3.5 text-xs text-gray-400">${{escapeHtml(u.created_at || '—')}}</td>
+                            <td class="px-5 py-3.5 text-right">
+                                <button onclick="markInvited('${{emailVal}}')" class="px-3 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-xs font-semibold transition inline-flex items-center gap-1">
+                                    <i class="fa-solid fa-check"></i>
+                                    <span>Mark Invited</span>
+                                </button>
+                            </td>
+                        </tr>
+                    `;
+                }});
+
+                tbody.innerHTML = html;
+            }} catch (err) {{
+                console.error('Error in fetchPendingQueueRealtime:', err);
+            }}
+        }}
+
+        // Initialize Live Sync on Window Load
+        window.addEventListener('DOMContentLoaded', () => {{
+            startLiveSync();
+        }});
 
         // Filter Receipts Table
         function filterReceiptsTable() {{
@@ -1644,7 +1940,8 @@ def admin_dashboard(request: Request, username: str = Depends(authenticate_admin
                 const data = await res.json();
                 if (res.ok) {{
                     showToast('User created successfully!', 'success');
-                    setTimeout(() => window.location.reload(), 800);
+                    closeAddUserModal();
+                    await refreshAllDataLive(false);
                 }} else {{
                     showToast('Error adding user: ' + (data.detail || JSON.stringify(data)), 'error');
                 }}
@@ -1706,7 +2003,8 @@ def admin_dashboard(request: Request, username: str = Depends(authenticate_admin
                 const data = await res.json();
                 if (res.ok) {{
                     showToast('User updated successfully!', 'success');
-                    setTimeout(() => window.location.reload(), 800);
+                    closeEditUserModal();
+                    await refreshAllDataLive(false);
                 }} else {{
                     showToast('Error saving user: ' + (data.detail || JSON.stringify(data)), 'error');
                 }}
@@ -1724,7 +2022,7 @@ def admin_dashboard(request: Request, username: str = Depends(authenticate_admin
                 const data = await res.json();
                 if (res.ok) {{
                     showToast('User deleted successfully!', 'success');
-                    setTimeout(() => window.location.reload(), 800);
+                    await refreshAllDataLive(false);
                 }} else {{
                     showToast('Error deleting user: ' + (data.detail || JSON.stringify(data)), 'error');
                 }}
@@ -1739,7 +2037,7 @@ def admin_dashboard(request: Request, username: str = Depends(authenticate_admin
                 const res = await fetch(`/api/mark-invited/${{encodeURIComponent(email)}}`, {{ method: 'POST' }});
                 if (res.ok) {{
                     showToast(`Marked ${{email}} as invited!`, 'success');
-                    setTimeout(() => window.location.reload(), 800);
+                    await refreshAllDataLive(false);
                 }} else {{
                     showToast('Error marking user as invited.', 'error');
                 }}
@@ -1755,7 +2053,7 @@ def admin_dashboard(request: Request, username: str = Depends(authenticate_admin
                 const data = await res.json();
                 if (res.ok) {{
                     showToast(`Updated ${{data.count}} users to INVITED!`, 'success');
-                    setTimeout(() => window.location.reload(), 1000);
+                    await refreshAllDataLive(false);
                 }} else {{
                     showToast('Error during bulk update.', 'error');
                 }}
