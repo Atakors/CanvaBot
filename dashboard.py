@@ -15,7 +15,7 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 
 from config import settings
 import database as db
-from bot import broadcast_message
+from bot import broadcast_message, notify_user_invited
 
 # Initialize FastAPI app
 app = FastAPI(
@@ -155,10 +155,16 @@ def get_user_api(user_id: int, username: str = Depends(authenticate_admin)):
 def update_user_api(user_id: int, payload: UserUpdateRequest, username: str = Depends(authenticate_admin)):
     """Updates an existing user's attributes."""
     try:
+        prev_user = db.get_user(user_id)
         updates = {k: v for k, v in payload.model_dump().items() if v is not None}
         updated = db.admin_update_user(user_id, updates)
         if not updated:
             raise HTTPException(status_code=404, detail="User not found")
+
+        # If user transitioned to INVITED from another status, notify them via Telegram
+        if updates.get("status") == "INVITED" and prev_user and prev_user.get("status") != "INVITED":
+            notify_user_invited(user_id, updated.get("email"), updated.get("language"))
+
         return {"status": "success", "user": updated}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -177,18 +183,32 @@ def delete_user_api(user_id: int, username: str = Depends(authenticate_admin)):
 
 @app.post("/api/mark-invited/{identifier}")
 def mark_user_invited(identifier: str, username: str = Depends(authenticate_admin)):
-    """Marks a single user as INVITED by email or user_id."""
+    """Marks a single user as INVITED by email or user_id and notifies them on Telegram."""
     user = db.mark_user_as_invited(identifier)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    return {"status": "success", "user": user}
+
+    notified = False
+    if user.get("user_id"):
+        notified = notify_user_invited(
+            user_id=user["user_id"],
+            email=user.get("email"),
+            language=user.get("language")
+        )
+    return {"status": "success", "user": user, "notified": notified}
 
 
 @app.post("/api/bulk-mark-invited")
 def bulk_mark_invited(username: str = Depends(authenticate_admin)):
-    """Transitions all users currently in PENDING_INVITE to INVITED."""
+    """Transitions all users currently in PENDING_INVITE to INVITED and notifies them on Telegram."""
+    pending = db.get_pending_invite_users(limit=500)
     affected = db.bulk_mark_all_pending_as_invited()
-    return {"status": "success", "count": affected}
+    notified_count = 0
+    for u in pending:
+        if u.get("user_id"):
+            if notify_user_invited(u["user_id"], u.get("email"), u.get("language")):
+                notified_count += 1
+    return {"status": "success", "count": affected, "notified": notified_count}
 
 
 @app.get("/api/rewards")
@@ -262,16 +282,31 @@ def get_pending_emails_api(username: str = Depends(authenticate_admin)):
 
 @app.post("/api/bulk-import-invited")
 def bulk_import_invited_api(payload: BulkImportRequest, username: str = Depends(authenticate_admin)):
-    """Parses emails from text and marks matching pending users as INVITED."""
+    """Parses emails from text and marks matching pending users as INVITED, notifying them on Telegram."""
     found_emails = re.findall(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+", payload.raw_text)
     if not found_emails:
         raise HTTPException(status_code=400, detail="No valid email addresses found in submitted text.")
         
     unique_emails = list(dict.fromkeys([e.lower() for e in found_emails]))
+
+    # Find pending users before marking so we can notify them
+    pending = db.get_pending_invite_users(limit=500)
+    email_to_user = {u["email"].lower(): u for u in pending if u.get("email")}
+
     updated_count = db.bulk_mark_emails_as_invited(unique_emails)
+
+    notified_count = 0
+    for em in unique_emails:
+        if em in email_to_user:
+            u = email_to_user[em]
+            if u.get("user_id"):
+                if notify_user_invited(u["user_id"], u.get("email"), u.get("language")):
+                    notified_count += 1
+
     return {
         "status": "success",
         "updated_count": updated_count,
+        "notified_count": notified_count,
         "total_parsed": len(unique_emails)
     }
 
@@ -2036,7 +2071,7 @@ def admin_dashboard(request: Request, username: str = Depends(authenticate_admin
             try {{
                 const res = await fetch(`/api/mark-invited/${{encodeURIComponent(email)}}`, {{ method: 'POST' }});
                 if (res.ok) {{
-                    showToast(`Marked ${{email}} as invited!`, 'success');
+                    showToast(`Marked ${{email}} as invited & notified on Telegram! 🚀`, 'success');
                     await refreshAllDataLive(false);
                 }} else {{
                     showToast('Error marking user as invited.', 'error');
@@ -2052,7 +2087,7 @@ def admin_dashboard(request: Request, username: str = Depends(authenticate_admin
                 const res = await fetch('/api/bulk-mark-invited', {{ method: 'POST' }});
                 const data = await res.json();
                 if (res.ok) {{
-                    showToast(`Updated ${{data.count}} users to INVITED!`, 'success');
+                    showToast(`Updated ${{data.count}} users to INVITED & notified ${{data.notified || data.count}} on Telegram! 🚀`, 'success');
                     await refreshAllDataLive(false);
                 }} else {{
                     showToast('Error during bulk update.', 'error');

@@ -378,6 +378,61 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
             "🎁 *Affiliate Rewards unlocked*! Share your referral link and earn exclusive freebies."
         )
     },
+    "user_invite_dispatched": {
+        "ar": (
+            "🎉 *مبروك! تم إرسال دعوتك الرسمية لـ Canva!* 🚀\n"
+            "━━━━━━━━━━━━━━━━━━━\n"
+            "• *إيميل كانفا المسجل*: `{email}`\n"
+            "• *الحالة*: تم إرسال الدعوة وتأكيد حسابك بنجاح ✅\n\n"
+            "✨ *الخطوات التالية للبدء*:\n"
+            "1. افتح تطبيق البريد الإلكتروني الخاص بك (`{email}`).\n"
+            "2. ابحث عن رسالة واردة من **Canva** (تفقد أيضاً صندوق الرسائل غير المرغوب فيها / Spam).\n"
+            "3. اضغط على زر **قبول الدعوة (Accept Invitation)** للانضمام فوراً والاستمتاع بجميع ميزات Canva!\n\n"
+            "🎁 *برنامج الأرباح والمكافآت متاح لك الآن*! اضغط على زر المكافآت للحصول على رابطك الخاص."
+        ),
+        "fr": (
+            "🎉 *FÉLICITATIONS ! VOTRE INVITATION CANVA A ÉTÉ ENVOYÉE !* 🚀\n"
+            "━━━━━━━━━━━━━━━━━━━\n"
+            "• *E-mail Canva* : `{email}`\n"
+            "• *Statut* : Invitation expédiée avec succès ✅\n\n"
+            "✨ *Prochaines étapes pour commencer* :\n"
+            "1. Ouvrez votre boîte e-mail (`{email}`).\n"
+            "2. Recherchez l'invitation officielle envoyée par **Canva** (vérifiez aussi vos courriers indésirables / Spams).\n"
+            "3. Cliquez sur **Accepter l'invitation** pour rejoindre l'équipe et profiter de Canva immédiatement !\n\n"
+            "🎁 *Votre programme de parrainage est actif !* Cliquez sur Récompenses pour partager votre lien."
+        ),
+        "en": (
+            "🎉 *CONGRATULATIONS! YOUR CANVA INVITATION HAS BEEN SENT!* 🚀\n"
+            "━━━━━━━━━━━━━━━━━━━\n"
+            "• *Registered Email*: `{email}`\n"
+            "• *Status*: Invitation Sent Successfully ✅\n\n"
+            "✨ *Next steps to get started*:\n"
+            "1. Open your inbox for `{email}`.\n"
+            "2. Look for the official invitation email from **Canva** (check Spam/Junk folder if needed).\n"
+            "3. Click **Accept Invitation** to join the team and access Canva immediately!\n\n"
+            "🎁 *Affiliate Rewards unlocked*! Click the button below to get your referral link."
+        )
+    },
+    "email_updated_success": {
+        "ar": (
+            "✅ *تم تحديث بريدك الإلكتروني في Canva بنجاح!* 📧\n"
+            "━━━━━━━━━━━━━━━━━━━\n"
+            "• البريد الجديد: `{email}`\n"
+            "• تم حفظ التعديل في قائمة الدعوات."
+        ),
+        "fr": (
+            "✅ *Votre adresse e-mail Canva a été mise à jour !* 📧\n"
+            "━━━━━━━━━━━━━━━━━━━\n"
+            "• Nouvel e-mail : `{email}`\n"
+            "• Modification enregistrée dans la liste d'invitations."
+        ),
+        "en": (
+            "✅ *Your Canva email has been updated successfully!* 📧\n"
+            "━━━━━━━━━━━━━━━━━━━\n"
+            "• New Email: `{email}`\n"
+            "• Updated in the invitation queue."
+        )
+    },
 
     # ---------------------------------------------------------------------------
     # Affiliate / Rewards Screen

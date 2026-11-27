@@ -283,6 +283,13 @@ def handle_pay_command(message: types.Message):
     """Direct payment instructions command."""
     user_id = message.from_user.id
     lang = get_lang(user_id)
+    user = db.get_user(user_id)
+    current_status = user.get("status", "NEW") if user else "NEW"
+    
+    if current_status in ["PENDING_INVITE", "INVITED"]:
+        show_status_screen(message.chat.id, user)
+        return
+
     db.update_user_status(user_id, "AWAITING_RECEIPT")
     
     text = t(
@@ -606,6 +613,11 @@ def handle_callbacks(call: types.CallbackQuery):
 
     elif data == "cb_paid":
         bot.answer_callback_query(call.id)
+        current_status = user.get("status", "NEW") if user else "NEW"
+        if current_status in ["PENDING_INVITE", "INVITED"]:
+            show_status_screen(call.message.chat.id, user)
+            return
+
         db.update_user_status(user_id, "AWAITING_RECEIPT")
         
         text = t(
@@ -789,6 +801,18 @@ def handle_text_messages(message: types.Message):
 
     is_email_candidate = bool(EMAIL_REGEX.match(text))
 
+    if is_email_candidate and current_status in ["PENDING_INVITE", "INVITED"]:
+        email = text.lower()
+        if db.is_email_already_registered(email, exclude_user_id=user_id):
+            bot.reply_to(message, t("email_already_registered", lang, email=email))
+            return
+        db.set_user_email(user_id, email)
+        try:
+            bot.reply_to(message, t("email_updated_success", lang, email=email), parse_mode="Markdown")
+        except Exception:
+            bot.reply_to(message, t("email_updated_success", lang, email=email).replace("*", "").replace("`", ""), parse_mode=None)
+        return
+
     if current_status == "AWAITING_EMAIL" or (is_email_candidate and current_status in ["NEW", "AWAITING_RECEIPT"]):
         if not is_email_candidate:
             bot.reply_to(message, t("invalid_email_format", lang))
@@ -843,7 +867,16 @@ def handle_text_messages(message: types.Message):
                 types.InlineKeyboardButton(t("btn_affiliate", lang), callback_data="cb_referral"),
                 types.InlineKeyboardButton(t("btn_back_menu", lang), callback_data="cb_menu")
             )
-        bot.reply_to(message, confirm_text, reply_markup=markup)
+
+        try:
+            bot.reply_to(message, confirm_text, reply_markup=markup, parse_mode="Markdown")
+        except Exception as e:
+            logger.warning(f"Failed to send confirmation card in Markdown: {e}. Retrying without Markdown formatting...")
+            try:
+                plain_confirm = confirm_text.replace("*", "").replace("`", "")
+                bot.reply_to(message, plain_confirm, reply_markup=markup, parse_mode=None)
+            except Exception as e2:
+                logger.error(f"Failed to send plain text confirmation card to {user_id}: {e2}")
 
         # Notify Admin on Telegram
         if settings.ADMIN_ID and settings.ADMIN_ID != 0:
@@ -1034,6 +1067,51 @@ def handle_pending_emails_command(message: types.Message):
     bot.send_message(message.chat.id, "\n".join(lines))
 
 
+def notify_user_invited(user_id: int, email: Optional[str] = None, language: Optional[str] = None) -> bool:
+    """
+    Sends an official invitation notification to the user on Telegram.
+    Can be called from bot admin commands or dashboard endpoints.
+    """
+    try:
+        user_id = int(user_id)
+        user = db.get_user(user_id)
+        lang = language or (user.get("language") if user else None) or "fr"
+        user_email = email or (user.get("email") if user else None) or "votre e-mail"
+
+        canva_link = get_canva_invite_link()
+        markup = types.InlineKeyboardMarkup(row_width=1)
+        if canva_link:
+            text = t(
+                "seat_confirmed_card_instant",
+                lang,
+                email=user_email,
+                seat_num=user_id,
+                max_seats=settings.MAX_SEATS,
+                link=canva_link
+            )
+            markup.add(types.InlineKeyboardButton(t("btn_join_canva", lang), url=canva_link))
+        else:
+            text = t("user_invite_dispatched", lang, email=user_email)
+
+        markup.add(
+            types.InlineKeyboardButton(t("btn_affiliate", lang), callback_data="cb_referral"),
+            types.InlineKeyboardButton(t("btn_back_menu", lang), callback_data="cb_menu")
+        )
+
+        try:
+            bot.send_message(user_id, text, reply_markup=markup, parse_mode="Markdown")
+        except Exception as e:
+            logger.warning(f"Failed to send invite notification in Markdown to user {user_id}: {e}. Retrying with plain text...")
+            plain_text = text.replace("*", "").replace("`", "")
+            bot.send_message(user_id, plain_text, reply_markup=markup, parse_mode=None)
+
+        logger.info(f"Successfully sent invitation notification to user {user_id} ({user_email})")
+        return True
+    except Exception as e:
+        logger.error(f"Error sending invitation notification to user {user_id}: {e}")
+        return False
+
+
 @bot.message_handler(commands=["mark_invited"])
 def handle_mark_invited_command(message: types.Message):
     """Marks a specific user as INVITED by email or user_id."""
@@ -1054,21 +1132,8 @@ def handle_mark_invited_command(message: types.Message):
 
     bot.reply_to(message, f"✅ User marked as *INVITED*:\nEmail: `{user.get('email')}`\nUser ID: `{user.get('user_id')}`")
 
-    try:
-        user_id = user["user_id"]
-        lang = user.get("language") or "fr"
-        msg = (
-            "🎉 *مبروك! تم إرسال دعوتك الرسمية لـ Canva!* 🚀\n\n"
-            f"تمت إضافة حسابك (`{user.get('email')}`) إلى فريق العمل في Canva.\n"
-            "يرجى فتح بريدك الإلكتروني والضغط على قبول الدعوة لتفعيل الميزات فوراً."
-            if lang == "ar" else
-            "🎉 *BONNE NOUVELLE ! VOTRE INVITATION CANVA EST ENVOYÉE !* 🚀\n\n"
-            f"Votre compte (`{user.get('email')}`) a été ajouté à notre équipe Canva.\n"
-            "Veuillez vérifier votre boîte de réception pour accepter l'invitation."
-        )
-        bot.send_message(user_id, msg)
-    except Exception as e:
-        logger.warning(f"Could not notify user {user.get('user_id')} of invitation: {e}")
+    if user.get("user_id"):
+        notify_user_invited(user["user_id"], user.get("email"), user.get("language"))
 
 
 @bot.message_handler(commands=["bulk_mark_invited"])
@@ -1086,21 +1151,8 @@ def handle_bulk_mark_invited_command(message: types.Message):
 
     bot.reply_to(message, f"✅ Successfully marked *{count} users* as *INVITED*.\nNotifying users on Telegram...")
     for u in pending:
-        try:
-            uid = u["user_id"]
-            lang = u.get("language") or "fr"
-            msg = (
-                "🎉 *مبروك! تم إرسال دعوتك الرسمية لـ Canva!* 🚀\n\n"
-                f"تمت إضافة حسابك (`{u.get('email')}`) إلى فريق Canva الآن.\n"
-                "يرجى فتح بريدك الإلكتروني والضغط على قبول الدعوة لتفعيل الميزات فوراً."
-                if lang == "ar" else
-                "🎉 *BONNE NOUVELLE ! VOTRE INVITATION CANVA EST ENVOYÉE !* 🚀\n\n"
-                f"Votre compte (`{u.get('email')}`) a été ajouté à notre équipe Canva.\n"
-                "Veuillez vérifier votre boîte de réception pour accepter l'invitation."
-            )
-            bot.send_message(uid, msg)
-        except Exception:
-            pass
+        if u.get("user_id"):
+            notify_user_invited(u["user_id"], u.get("email"), u.get("language"))
 
 
 @bot.message_handler(commands=["rewards"])
@@ -1477,18 +1529,5 @@ def handle_admin_callbacks(call: types.CallbackQuery):
             return
         bot.send_message(call.message.chat.id, f"✅ Marked {count} users as INVITED and notified them on Telegram.")
         for u in pending:
-            try:
-                uid = u["user_id"]
-                lang = u.get("language") or "fr"
-                msg = (
-                    "🎉 *مبروك! تم إرسال دعوتك الرسمية لـ Canva!* 🚀\n\n"
-                    f"تمت إضافة حسابك (`{u.get('email')}`) إلى فريق Canva الآن.\n"
-                    "يرجى فتح بريدك الإلكتروني والضغط على قبول الدعوة لتفعيل الميزات فوراً."
-                    if lang == "ar" else
-                    "🎉 *BONNE NOUVELLE ! VOTRE INVITATION CANVA EST ENVOYÉE !* 🚀\n\n"
-                    f"Votre compte (`{u.get('email')}`) a été ajouté à notre équipe Canva.\n"
-                    "Veuillez vérifier votre boîte de réception pour accepter l'invitation."
-                )
-                bot.send_message(uid, msg)
-            except Exception:
-                pass
+            if u.get("user_id"):
+                notify_user_invited(u["user_id"], u.get("email"), u.get("language"))

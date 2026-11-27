@@ -570,13 +570,13 @@ def mark_user_as_invited(identifier: str, db_path: Optional[str] = None) -> Opti
     try:
         now = get_utc_now()
         with conn:
-            # Check by user_id if integer
+            # Check by user_id if integer or numeric string
             user_row = None
-            if identifier.isdigit():
+            if isinstance(identifier, int) or (isinstance(identifier, str) and identifier.strip().isdigit()):
                 user_row = conn.execute("SELECT * FROM users WHERE user_id = ?", (int(identifier),)).fetchone()
             
             if not user_row:
-                user_row = conn.execute("SELECT * FROM users WHERE LOWER(email) = ?", (identifier.strip().lower(),)).fetchone()
+                user_row = conn.execute("SELECT * FROM users WHERE LOWER(email) = ?", (str(identifier).strip().lower(),)).fetchone()
                 
             if not user_row:
                 return None
