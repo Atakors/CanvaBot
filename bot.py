@@ -7,6 +7,7 @@ native Telegram command menu, inline query sharing, and polished UI design.
 import os
 import re
 import io
+import time
 import logging
 from typing import Optional
 
@@ -47,6 +48,10 @@ def get_lang(user_id: int) -> str:
 
 def check_channel_membership(user_id: int) -> bool:
     """Checks if user has joined the mandatory channel."""
+    # Primary admin is always exempt from the channel gate
+    if settings.ADMIN_ID and int(user_id) == int(settings.ADMIN_ID):
+        return True
+
     if not settings.REQUIRED_CHANNEL or settings.REQUIRED_CHANNEL.strip() == "":
         return True
 
@@ -61,16 +66,32 @@ def check_channel_membership(user_id: int) -> bool:
         else:
             return True
 
-    try:
-        member = bot.get_chat_member(chat_id=channel, user_id=user_id)
-        return member.status in ["creator", "administrator", "member", "restricted"]
-    except Exception as e:
-        error_str = str(e).lower()
-        logger.warning(f"Could not verify channel membership for {user_id} in {channel}: {e}")
-        # If user is not in the chat, they have definitely not joined!
-        if "user not found" in error_str or "user is not a member" in error_str:
-            return False
-        return False
+    # Retry up to 3 times to handle transient connection drops / resets
+    for attempt in range(1, 4):
+        try:
+            member = bot.get_chat_member(chat_id=channel, user_id=user_id)
+            return member.status in ["creator", "administrator", "member", "restricted"]
+        except Exception as e:
+            error_str = str(e).lower()
+            # Explicit Telegram rejection (user definitely not in channel)
+            if "user not found" in error_str or "user is not a member" in error_str:
+                return False
+
+            # If the bot itself has insufficient rights or channel not found, fail open so users aren't locked out
+            if "chat not found" in error_str or "not enough rights" in error_str or "member list is inaccessible" in error_str:
+                logger.error(f"Channel membership check failed due to channel/bot rights: {e}")
+                return True
+
+            # If it's a network glitch (Connection reset, timeout, etc.), retry
+            if attempt < 3:
+                logger.warning(f"Transient network glitch checking membership for {user_id} (attempt {attempt}/3): {e}. Retrying in 0.5s...")
+                time.sleep(0.5)
+                continue
+            else:
+                logger.warning(f"Could not verify channel membership for {user_id} in {channel} after 3 attempts: {e}")
+                return False
+
+    return False
 
 
 def get_channel_link() -> str:

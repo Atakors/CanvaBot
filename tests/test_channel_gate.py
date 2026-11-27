@@ -52,6 +52,35 @@ class TestChannelGate(unittest.TestCase):
         with patch.object(settings, "REQUIRED_CHANNEL", ""):
             self.assertTrue(check_channel_membership(12345678))
 
+    def test_admin_exempt_from_gate(self):
+        with patch.object(settings, "ADMIN_ID", 8027972947):
+            # Admin should always be exempt without calling Telegram API
+            self.assertTrue(check_channel_membership(8027972947))
+
+    @patch("bot.bot.get_chat_member")
+    def test_transient_connection_reset_retries(self, mock_get_chat_member):
+        # First call fails with Connection reset by peer, second succeeds
+        mock_member = MagicMock()
+        mock_member.status = "member"
+        mock_get_chat_member.side_effect = [
+            ConnectionResetError(104, "Connection reset by peer"),
+            mock_member
+        ]
+
+        with patch.object(settings, "REQUIRED_CHANNEL", "@aitadz"):
+            with patch.object(settings, "ADMIN_ID", 99999999):
+                with patch("time.sleep", return_value=None):
+                    self.assertTrue(check_channel_membership(12345678))
+
+    @patch("bot.bot.get_chat_member")
+    def test_chat_not_found_fails_open(self, mock_get_chat_member):
+        # Bot lacks admin rights or channel not found -> fails open
+        mock_get_chat_member.side_effect = Exception("Bad Request: chat not found")
+
+        with patch.object(settings, "REQUIRED_CHANNEL", "@aitadz"):
+            with patch.object(settings, "ADMIN_ID", 99999999):
+                self.assertTrue(check_channel_membership(12345678))
+
     def test_channel_link_generation(self):
         with patch.object(settings, "CHANNEL_INVITE_LINK", "https://t.me/aitadz"):
             self.assertEqual(get_channel_link(), "https://t.me/aitadz")
