@@ -772,7 +772,7 @@ def handle_receipt_upload(message: types.Message):
 # Email Submission & Text Message Handling
 # ---------------------------------------------------------------------------
 
-@bot.message_handler(content_types=["text"])
+@bot.message_handler(func=lambda m: bool(m.text and not m.text.strip().startswith("/")), content_types=["text"])
 def handle_text_messages(message: types.Message):
     """Handles text messages, primarily email submissions."""
     user_id = message.from_user.id
@@ -1151,7 +1151,34 @@ def handle_deliver_reward_command(message: types.Message):
         logger.warning(f"Could not notify user of reward delivery: {e}")
 
 
-@bot.message_handler(commands=["set_link"])
+def process_new_canva_link_step(message: types.Message):
+    """Processes user input when they are prompted to provide a new Canva invite link."""
+    if not is_admin(message.from_user.id):
+        return
+    text = (message.text or "").strip()
+    if text.startswith("/cancel"):
+        bot.reply_to(message, "❌ Operation cancelled. Canva link was not changed.")
+        return
+    if not (text.startswith("http://") or text.startswith("https://")):
+        msg = bot.reply_to(
+            message,
+            "❌ Invalid URL format! Link must start with `https://`.\n\n"
+            "Please paste the link again, or send `/cancel` to abort:"
+        )
+        bot.register_next_step_handler(msg, process_new_canva_link_step)
+        return
+
+    db.set_config_value("canva_invite_link", text)
+    settings.CANVA_INVITE_LINK = text
+    bot.reply_to(
+        message,
+        f"✅ *Canva Edu Team Invite Link Updated Successfully!*\n\n"
+        f"🔗 `{text}`\n\n"
+        "⚡ *Instant Auto-Unlock is now ACTIVE*: Any user who pays will automatically receive this link and can join Canva in 5 seconds."
+    )
+
+
+@bot.message_handler(commands=["set_link", "setlink"])
 def handle_set_link_command(message: types.Message):
     """Sets or updates the Canva Edu team invite link."""
     if not is_admin(message.from_user.id):
@@ -1161,11 +1188,13 @@ def handle_set_link_command(message: types.Message):
     args = message.text.split(maxsplit=1)
     if len(args) < 2:
         current_link = get_canva_invite_link() or "Not configured"
-        bot.reply_to(
+        msg = bot.reply_to(
             message,
             f"🔗 *Current Canva Edu Link*:\n`{current_link}`\n\n"
-            "💡 *To update*: `/set_link https://www.canva.com/brand/join?token=...`"
+            "📥 *Please paste your Canva Edu invite link now* (starting with `https://`):\n"
+            "*(or send `/cancel` to abort)*"
         )
+        bot.register_next_step_handler(msg, process_new_canva_link_step)
         return
 
     new_link = args[1].strip()
@@ -1183,7 +1212,7 @@ def handle_set_link_command(message: types.Message):
     )
 
 
-@bot.message_handler(commands=["link"])
+@bot.message_handler(commands=["link", "get_link", "canva_link"])
 def handle_link_command(message: types.Message):
     """Displays the active Canva Edu invite link."""
     if not is_admin(message.from_user.id):
