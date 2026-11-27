@@ -38,10 +38,22 @@ def run_telegram_bot():
             bot_info = bot.get_me()
             logger.info(f"Connected to Telegram as @{bot_info.username} (ID: {bot_info.id})")
             setup_bot_commands()
+            try:
+                bot.delete_webhook(drop_pending_updates=False)
+            except Exception:
+                pass
             bot.infinity_polling(timeout=20, long_polling_timeout=20)
         except Exception as e:
-            logger.error(f"Telegram polling encountered an error: {e}. Reconnecting in 5 seconds...")
-            time.sleep(5)
+            err_str = str(e)
+            if "409" in err_str or "Conflict" in err_str:
+                logger.warning(
+                    "Telegram 409 Conflict: Another bot instance is active. "
+                    "Waiting 10s for the other instance (e.g. old container shutting down) to release..."
+                )
+                time.sleep(10)
+            else:
+                logger.error(f"Telegram polling encountered an error: {e}. Reconnecting in 5 seconds...")
+                time.sleep(5)
 
 
 def run_web_dashboard():

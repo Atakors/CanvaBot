@@ -27,6 +27,16 @@ app = FastAPI(
 security = HTTPBasic()
 
 
+@app.on_event("shutdown")
+def shutdown_event():
+    """Cleanly terminates Telegram bot polling when the web server shuts down."""
+    try:
+        from bot import bot
+        bot.stop_polling()
+    except Exception:
+        pass
+
+
 class UserCreateRequest(BaseModel):
     user_id: int
     username: Optional[str] = None
