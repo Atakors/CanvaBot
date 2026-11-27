@@ -90,5 +90,24 @@ class TestAdminCommands(unittest.TestCase):
             mock_next_step.assert_called_once()
 
 
+    def test_set_link_clear_deactivates_link_and_activates_strategy_2(self):
+        # Set link first
+        db.set_config_value("canva_invite_link", "https://www.canva.com/brand/join?token=temp")
+        settings.CANVA_INVITE_LINK = "https://www.canva.com/brand/join?token=temp"
+
+        msg = MagicMock()
+        msg.from_user.id = self.admin_id
+        msg.chat.id = 123456
+        msg.text = "/set_link clear"
+
+        with patch.object(telegram_bot.bot, "reply_to") as mock_reply:
+            telegram_bot.handle_set_link_command(msg)
+            mock_reply.assert_called_once()
+            self.assertIn("Strategy 2 (Direct Email Invites) is now ACTIVE", mock_reply.call_args[0][1])
+
+        self.assertIsNone(telegram_bot.get_canva_invite_link())
+        self.assertEqual(settings.CANVA_INVITE_LINK, "")
+
+
 if __name__ == "__main__":
     unittest.main()

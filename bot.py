@@ -1073,13 +1073,34 @@ def handle_mark_invited_command(message: types.Message):
 
 @bot.message_handler(commands=["bulk_mark_invited"])
 def handle_bulk_mark_invited_command(message: types.Message):
-    """Marks all pending invite users as INVITED."""
+    """Marks all pending invite users as INVITED and notifies them automatically."""
     if not is_admin(message.from_user.id):
         bot.reply_to(message, "⛔ Admin only.")
         return
 
+    pending = db.get_pending_invite_users(limit=500)
     count = db.bulk_mark_all_pending_as_invited()
-    bot.reply_to(message, f"✅ Successfully updated *{count} users* from PENDING_INVITE to *INVITED*.")
+    if count == 0:
+        bot.reply_to(message, "ℹ️ No users currently in PENDING_INVITE queue.")
+        return
+
+    bot.reply_to(message, f"✅ Successfully marked *{count} users* as *INVITED*.\nNotifying users on Telegram...")
+    for u in pending:
+        try:
+            uid = u["user_id"]
+            lang = u.get("language") or "fr"
+            msg = (
+                "🎉 *مبروك! تم إرسال دعوتك الرسمية لـ Canva!* 🚀\n\n"
+                f"تمت إضافة حسابك (`{u.get('email')}`) إلى فريق Canva الآن.\n"
+                "يرجى فتح بريدك الإلكتروني والضغط على قبول الدعوة لتفعيل الميزات فوراً."
+                if lang == "ar" else
+                "🎉 *BONNE NOUVELLE ! VOTRE INVITATION CANVA EST ENVOYÉE !* 🚀\n\n"
+                f"Votre compte (`{u.get('email')}`) a été ajouté à notre équipe Canva.\n"
+                "Veuillez vérifier votre boîte de réception pour accepter l'invitation."
+            )
+            bot.send_message(uid, msg)
+        except Exception:
+            pass
 
 
 @bot.message_handler(commands=["rewards"])
@@ -1156,13 +1177,28 @@ def process_new_canva_link_step(message: types.Message):
     if not is_admin(message.from_user.id):
         return
     text = (message.text or "").strip()
-    if text.startswith("/cancel"):
+    if text.lower() in ["/cancel", "cancel"]:
         bot.reply_to(message, "❌ Operation cancelled. Canva link was not changed.")
         return
+
+    if text.lower() in ["none", "clear", "off", "disable", "/clear", "/none"]:
+        db.set_config_value("canva_invite_link", "")
+        settings.CANVA_INVITE_LINK = ""
+        bot.reply_to(
+            message,
+            "✅ *Canva Invite Link Cleared!*\n\n"
+            "🔒 *Strategy 2 (Direct Email Invites) is now ACTIVE!* 🛡️\n\n"
+            "• Users will NO LONGER receive any shareable link.\n"
+            "• After payment, users enter their email and are queued in `PENDING_INVITE`.\n"
+            "• Use `/export_csv` to download emails and invite them directly in Canva.\n"
+            "• Then use `/bulk_mark_invited` to notify all users on Telegram automatically!"
+        )
+        return
+
     if not (text.startswith("http://") or text.startswith("https://")):
         msg = bot.reply_to(
             message,
-            "❌ Invalid URL format! Link must start with `https://`.\n\n"
+            "❌ Invalid URL format! Link must start with `https://` (or send `clear` to disable link mode):\n\n"
             "Please paste the link again, or send `/cancel` to abort:"
         )
         bot.register_next_step_handler(msg, process_new_canva_link_step)
@@ -1191,15 +1227,30 @@ def handle_set_link_command(message: types.Message):
         msg = bot.reply_to(
             message,
             f"🔗 *Current Canva Edu Link*:\n`{current_link}`\n\n"
-            "📥 *Please paste your Canva Edu invite link now* (starting with `https://`):\n"
+            "📥 *Please paste your Canva Edu invite link now* (starting with `https://`),\n"
+            "or send `clear` to activate **Strategy 2: Direct Email Invites**:\n"
             "*(or send `/cancel` to abort)*"
         )
         bot.register_next_step_handler(msg, process_new_canva_link_step)
         return
 
     new_link = args[1].strip()
+    if new_link.lower() in ["none", "clear", "off", "disable"]:
+        db.set_config_value("canva_invite_link", "")
+        settings.CANVA_INVITE_LINK = ""
+        bot.reply_to(
+            message,
+            "✅ *Canva Invite Link Cleared!*\n\n"
+            "🔒 *Strategy 2 (Direct Email Invites) is now ACTIVE!* 🛡️\n\n"
+            "• Users will NO LONGER receive any shareable link.\n"
+            "• After payment, users enter their email and are queued in `PENDING_INVITE`.\n"
+            "• Use `/export_csv` to download emails and invite them directly in Canva.\n"
+            "• Then use `/bulk_mark_invited` to notify all users on Telegram automatically!"
+        )
+        return
+
     if not (new_link.startswith("http://") or new_link.startswith("https://")):
-        bot.reply_to(message, "❌ Invalid URL! Please provide a valid link starting with `https://`.")
+        bot.reply_to(message, "❌ Invalid URL! Please provide a valid link starting with `https://` (or `/set_link clear`).")
         return
 
     db.set_config_value("canva_invite_link", new_link)
@@ -1419,5 +1470,25 @@ def handle_admin_callbacks(call: types.CallbackQuery):
         bot.send_message(call.message.chat.id, "\n".join(lines))
 
     elif data == "cb_admin_bulk_mark":
+        pending = db.get_pending_invite_users(limit=500)
         count = db.bulk_mark_all_pending_as_invited()
-        bot.send_message(call.message.chat.id, f"✅ Marked {count} users as INVITED.")
+        if count == 0:
+            bot.send_message(call.message.chat.id, "ℹ️ No pending users in the invitation queue.")
+            return
+        bot.send_message(call.message.chat.id, f"✅ Marked {count} users as INVITED and notified them on Telegram.")
+        for u in pending:
+            try:
+                uid = u["user_id"]
+                lang = u.get("language") or "fr"
+                msg = (
+                    "🎉 *مبروك! تم إرسال دعوتك الرسمية لـ Canva!* 🚀\n\n"
+                    f"تمت إضافة حسابك (`{u.get('email')}`) إلى فريق Canva الآن.\n"
+                    "يرجى فتح بريدك الإلكتروني والضغط على قبول الدعوة لتفعيل الميزات فوراً."
+                    if lang == "ar" else
+                    "🎉 *BONNE NOUVELLE ! VOTRE INVITATION CANVA EST ENVOYÉE !* 🚀\n\n"
+                    f"Votre compte (`{u.get('email')}`) a été ajouté à notre équipe Canva.\n"
+                    "Veuillez vérifier votre boîte de réception pour accepter l'invitation."
+                )
+                bot.send_message(uid, msg)
+            except Exception:
+                pass
