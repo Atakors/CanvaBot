@@ -33,13 +33,46 @@ EMAIL_REGEX = re.compile(r"^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$")
 # Helpers
 # ---------------------------------------------------------------------------
 
+def get_admin_id() -> Optional[int]:
+    """Returns the primary administrator's Telegram ID."""
+    try:
+        val = int(settings.ADMIN_ID) if settings.ADMIN_ID else 8027972947
+        return val if val > 0 else 8027972947
+    except (ValueError, TypeError):
+        return 8027972947
+
+
 def is_admin(user_id: int) -> bool:
     """Checks if a user is the primary system administrator."""
     try:
-        admin_id = int(settings.ADMIN_ID) if settings.ADMIN_ID else 8027972947
+        admin_id = get_admin_id()
         return int(user_id) == admin_id
     except (ValueError, TypeError):
         return False
+
+
+def notify_admin(text: str, reply_markup=None) -> bool:
+    """
+    Sends a real-time notification to the administrator's Telegram profile.
+    Tries Markdown parse mode first, falls back to plain text if parsing fails.
+    """
+    admin_id = get_admin_id()
+    if not admin_id:
+        return False
+    try:
+        bot.send_message(admin_id, text, reply_markup=reply_markup, parse_mode="Markdown")
+        logger.info(f"Admin notification sent to {admin_id}")
+        return True
+    except Exception as e:
+        logger.warning(f"Failed to send Markdown admin alert to {admin_id}: {e}. Retrying plain text...")
+        try:
+            plain_text = text.replace("*", "").replace("`", "")
+            bot.send_message(admin_id, plain_text, reply_markup=reply_markup, parse_mode=None)
+            logger.info(f"Admin notification sent to {admin_id} in plain text")
+            return True
+        except Exception as e2:
+            logger.error(f"Failed to deliver admin notification to {admin_id}: {e2}")
+            return False
 
 
 def get_lang(user_id: int) -> str:
@@ -145,6 +178,7 @@ def setup_bot_commands():
                 types.BotCommand("pending_emails", "📋 قائمة الانتظار / Pending Emails"),
                 types.BotCommand("rewards", "🎁 مكافآت الإحالات / Pending Rewards"),
                 types.BotCommand("broadcast", "📢 رسالة جماعية / Broadcast Message"),
+                types.BotCommand("test_notify", "🔔 فحص وصول الإشعارات / Test Alerts"),
                 types.BotCommand("start", "🚀 القائمة الرئيسية / User Main Menu"),
             ]
             try:
@@ -239,6 +273,18 @@ def handle_start(message: types.Message):
         referred_by=referred_by
     )
     lang = user.get("language") or "fr"
+
+    if is_new and user_id != get_admin_id():
+        ref_text = f"• عبر رابط إحالة: `{referred_by}`\n" if referred_by else ""
+        uname = f"@{username}" if username else "N/A"
+        notify_admin(
+            f"👤 *مستخدم جديد انضم للبوت* 🚀\n"
+            f"━━━━━━━━━━━━━━━━━━━\n"
+            f"• الاسم: {first_name or 'N/A'}\n"
+            f"• الحساب: {uname} (`{user_id}`)\n"
+            f"{ref_text}"
+            f"• إجمالي المشتركين: `{db.get_system_stats()['total_users']}`"
+        )
 
     # Check Channel Membership Gate
     is_member = check_channel_membership(user_id)
@@ -409,14 +455,15 @@ def notify_referrer_paid_invite(referrer_id: int, new_paid_count: int, reward_un
             bot.send_message(referrer_id, msg)
             
             # Notify Admin
-            if settings.ADMIN_ID and settings.ADMIN_ID != 0:
-                admin_alert = (
-                    f"🎁 *NEW REWARD UNLOCKED! (5 PAID INVITES)*\n"
-                    f"• Referrer User ID: `{referrer_id}`\n"
-                    f"• Total Paid Referrals: `{new_paid_count}`\n"
-                    f"👉 Check Web Dashboard or use `/deliver_reward {referrer_id}` to deliver their freebie."
-                )
-                bot.send_message(settings.ADMIN_ID, admin_alert)
+            admin_alert = (
+                f"🎁 *مكافأة VIP جديدة جاهزة للتسليم! (5 إحالات مدفوعة)* 🏆\n"
+                f"━━━━━━━━━━━━━━━━━━━\n"
+                f"• المستخدم المحيل: `{referrer_id}`\n"
+                f"• إجمالي الإحالات المدفوعة: `{new_paid_count}`\n"
+                f"👉 استخدم لوحة التحكم أو أرسل الهدية بالرد:\n"
+                f"`/deliver_reward {referrer_id} <بيانات الهدية>`"
+            )
+            notify_admin(admin_alert)
         else:
             remaining = target - (new_paid_count % target)
             if lang == "ar":
@@ -771,6 +818,22 @@ def handle_receipt_upload(message: types.Message):
             message_id=status_msg.message_id
         )
 
+        # Real-time Telegram notification to Admin
+        uname = f"@{message.from_user.username}" if message.from_user.username else "N/A"
+        tx_date_str = result.tx_date or "Aujourd'hui"
+        payment_alert = (
+            f"💰 *تنبيه دفعة BaridiMob جديدة مؤكدة!* 🇩🇿\n"
+            f"━━━━━━━━━━━━━━━━━━━\n"
+            f"• المشترك: {uname} (`{user_id}`)\n"
+            f"• رقم المعاملة (Tx ID): `{result.tx_id}`\n"
+            f"• المبلغ: `{result.amount or settings.PAYMENT_AMOUNT:,.2f} DZD`\n"
+            f"• التاريخ: `{tx_date_str}`\n"
+            f"• الحساب المطابق: `{result.account_matched or settings.TARGET_RIP}`\n"
+            f"• حالة التدقيق: مقبول ومسجل آلياً بنجاح ✅\n\n"
+            f"👉 بانتظار قيام المستخدم بإدخال بريده الإلكتروني لحجز المقعد."
+        )
+        notify_admin(payment_alert)
+
     except Exception as e:
         logger.error(f"Error processing receipt for user {user_id}: {e}", exc_info=True)
         bot.edit_message_text(
@@ -878,21 +941,26 @@ def handle_text_messages(message: types.Message):
             except Exception as e2:
                 logger.error(f"Failed to send plain text confirmation card to {user_id}: {e2}")
 
-        # Notify Admin on Telegram
-        if settings.ADMIN_ID and settings.ADMIN_ID != 0:
-            link_note = " (Canva Edu Link Delivered! ⚡)" if canva_link else ""
-            admin_alert = (
-                f"🔔 *New Canva Seat Activated{link_note}*\n"
-                f"• User: @{message.from_user.username or 'N/A'} (`{user_id}`)\n"
-                f"• Email: `{email}`\n"
-                f"• Method: PAID\n"
-                f"• Total Seats Claimed: `{seat_num}/{settings.MAX_SEATS}`\n"
-                f"• Remaining Available: `{updated_stats['remaining_seats']}`"
-            )
-            try:
-                bot.send_message(settings.ADMIN_ID, admin_alert)
-            except Exception as e:
-                logger.warning(f"Failed to send admin alert to {settings.ADMIN_ID}: {e}")
+        # Notify Admin on Telegram with one-click invite action
+        admin_markup = types.InlineKeyboardMarkup(row_width=1)
+        admin_markup.add(
+            types.InlineKeyboardButton(f"⚡ إرسال دعوة Canva ({email})", callback_data=f"cb_admin_quick_invite_{user_id}"),
+            types.InlineKeyboardButton("📋 قائمة الانتظار في البوت", callback_data="cb_admin_pending")
+        )
+        link_note = " (Canva Link Delivered! ⚡)" if canva_link else ""
+        uname = f"@{message.from_user.username}" if message.from_user.username else "N/A"
+        admin_alert = (
+            f"📥 *طلب مقعد Canva جديد{link_note}* 🎨\n"
+            f"━━━━━━━━━━━━━━━━━━━\n"
+            f"• المشترك: {uname} (`{user_id}`)\n"
+            f"• إيميل كانفا: `{email}`\n"
+            f"• طريقة التفعيل: `PAID (BaridiMob)`\n"
+            f"• رقم المقعد: `#{seat_num}/{settings.MAX_SEATS}`\n"
+            f"• المقاعد المتبقية: `{updated_stats['remaining_seats']}`\n\n"
+            f"💡 بعد إضافة الإيميل في Canva Admin، اضغط الزر أدناه لإشعار المشترك فوراً، أو استخدم:\n"
+            f"`/mark_invited {email}`"
+        )
+        notify_admin(admin_alert, reply_markup=admin_markup)
         return
 
     # Fallback response
@@ -1023,6 +1091,34 @@ def handle_stats_command(message: types.Message):
         f"💰 *Total Revenue*: `{stats['total_revenue_dzd']:,.0f} DZD`"
     )
     bot.send_message(message.chat.id, text)
+
+
+@bot.message_handler(commands=["test_notify", "test_admin"])
+def handle_test_notify_command(message: types.Message):
+    """Sends an immediate test notification to verify admin alerts."""
+    if not is_admin(message.from_user.id):
+        bot.reply_to(message, "⛔ Admin only.")
+        return
+    admin_id = get_admin_id()
+    now_str = time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime())
+    uname = f"@{message.from_user.username}" if message.from_user.username else "N/A"
+    success = notify_admin(
+        f"🔔 *اختبار نظام الإشعارات الإدارية* 🚀\n"
+        f"━━━━━━━━━━━━━━━━━━━\n"
+        f"• حالة الإشعارات: شغالة بنجاح 100% ✅\n"
+        f"• معرّف المشرف (Admin ID): `{admin_id}`\n"
+        f"• الحساب المستلم: {uname}\n"
+        f"• الوقت: `{now_str}`\n\n"
+        f"✨ ستصلك الآن تنبيهات تيليجرام فورية عند:\n"
+        f"1. تحقق وصل دفع BaridiMob جديد 💰\n"
+        f"2. حجز أي مشترك لمقعد Canva وإدخال إيميله 📥\n"
+        f"3. تسجيل أي عضو جديد في البوت 👤\n"
+        f"4. فتح أي مشترك لمكافأة إحالة VIP (5 مبيعات) 🎁"
+    )
+    if success:
+        bot.reply_to(message, "✅ تم إرسال إشعار تجريبي فوري إلى حسابك على تيليجرام بنجاح!")
+    else:
+        bot.reply_to(message, "⚠️ فشل إرسال الإشعار. تأكد من إعداد ADMIN_ID بشكل صحيح.")
 
 
 @bot.message_handler(commands=["export_csv"])
@@ -1531,3 +1627,24 @@ def handle_admin_callbacks(call: types.CallbackQuery):
         for u in pending:
             if u.get("user_id"):
                 notify_user_invited(u["user_id"], u.get("email"), u.get("language"))
+
+    elif data.startswith("cb_admin_quick_invite_"):
+        if not is_admin(call.from_user.id):
+            bot.answer_callback_query(call.id, "⛔ Admin only.")
+            return
+        bot.answer_callback_query(call.id, "Processing invite...")
+        target_uid = int(data.replace("cb_admin_quick_invite_", ""))
+        user_rec = db.get_user(target_uid)
+        if not user_rec:
+            bot.send_message(call.message.chat.id, "❌ User not found.")
+            return
+        db.mark_user_as_invited(target_uid)
+        notify_user_invited(target_uid, user_rec.get("email"), user_rec.get("language"))
+        try:
+            bot.edit_message_text(
+                f"{call.message.text}\n\n✅ *تم إرسال دعوة Canva لـ `{user_rec.get('email')}` وتنبيهه على تيليجرام بنجاح!*",
+                chat_id=call.message.chat.id,
+                message_id=call.message.message_id
+            )
+        except Exception:
+            bot.send_message(call.message.chat.id, f"✅ تم إرسال دعوة Canva لـ `{user_rec.get('email')}` وتنبيهه على تيليجرام بنجاح!")

@@ -103,6 +103,63 @@ class TestInviteNotifications(unittest.TestCase):
         # Must still be PENDING_INVITE, not AWAITING_RECEIPT
         self.assertEqual(user["status"], "PENDING_INVITE")
 
+    @patch("bot.bot.send_message")
+    def test_notify_admin_success(self, mock_send):
+        from bot import notify_admin, get_admin_id
+        admin_id = get_admin_id()
+        self.assertEqual(admin_id, 8027972947)
+
+        res = notify_admin("Test admin alert")
+        self.assertTrue(res)
+        mock_send.assert_called_once()
+        args, kwargs = mock_send.call_args
+        self.assertEqual(args[0], 8027972947)
+        self.assertIn("Test admin alert", args[1])
+
+    @patch("bot.bot.send_message")
+    def test_notify_admin_fallback(self, mock_send):
+        from bot import notify_admin
+        mock_send.side_effect = [Exception("Bad Request: can't parse entities"), MagicMock()]
+
+        res = notify_admin("*Test markdown* alert with `code`")
+        self.assertTrue(res)
+        self.assertEqual(mock_send.call_count, 2)
+        second_call = mock_send.call_args_list[1]
+        self.assertIsNone(second_call[1].get("parse_mode"))
+        self.assertEqual(second_call[0][1], "Test markdown alert with code")
+
+    @patch("bot.bot.send_message")
+    @patch("bot.bot.answer_callback_query")
+    def test_quick_invite_callback_marks_and_notifies(self, mock_ans, mock_send):
+        from bot import handle_callbacks
+        db.create_or_get_user(99999, "invitee", "Invitee Name", db_path=self.db_path)
+        db.set_user_email(99999, "invitee@gmail.com", db_path=self.db_path)
+
+        call = types.CallbackQuery(
+            id="c1",
+            from_user=types.User(8027972947, False, "Admin", username="admin"),
+            data="cb_admin_quick_invite_99999",
+            chat_instance="ci1",
+            json_string="",
+            message=types.Message(
+                message_id=55,
+                from_user=types.User(123, False, "Bot"),
+                date=1700000000,
+                chat=types.Chat(8027972947, "private"),
+                content_type="text",
+                options={},
+                json_string=""
+            )
+        )
+        call.message.text = "Pending request"
+
+        handle_callbacks(call)
+        user = db.get_user(99999, db_path=self.db_path)
+        self.assertEqual(user["status"], "INVITED")
+        # Must have notified user 99999
+        notified_ids = [call_args[0][0] for call_args in mock_send.call_args_list]
+        self.assertIn(99999, notified_ids)
+
 
 if __name__ == "__main__":
     unittest.main()
