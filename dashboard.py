@@ -68,6 +68,7 @@ class ConfigUpdateRequest(BaseModel):
     paid_referrals_for_reward: Optional[int] = None
     max_seats: Optional[int] = None
     date_grace_days: Optional[int] = None
+    canva_invite_link: Optional[str] = None
 
 
 def authenticate_admin(credentials: HTTPBasicCredentials = Depends(security)):
@@ -272,7 +273,8 @@ def get_config_api(username: str = Depends(authenticate_admin)):
         "required_channel": cfg.get("required_channel", settings.REQUIRED_CHANNEL),
         "paid_referrals_for_reward": cfg.get("paid_referrals_for_reward", str(settings.PAID_REFERRALS_FOR_REWARD)),
         "max_seats": cfg.get("max_seats", str(settings.MAX_SEATS)),
-        "date_grace_days": cfg.get("date_grace_days", str(settings.DATE_GRACE_DAYS))
+        "date_grace_days": cfg.get("date_grace_days", str(settings.DATE_GRACE_DAYS)),
+        "canva_invite_link": cfg.get("canva_invite_link", settings.CANVA_INVITE_LINK)
     }
     return {"config": full_cfg}
 
@@ -301,6 +303,9 @@ def update_config_api(payload: ConfigUpdateRequest, username: str = Depends(auth
     if payload.date_grace_days is not None:
         db.set_config_value("date_grace_days", str(payload.date_grace_days))
         settings.DATE_GRACE_DAYS = payload.date_grace_days
+    if payload.canva_invite_link is not None:
+        db.set_config_value("canva_invite_link", payload.canva_invite_link.strip())
+        settings.CANVA_INVITE_LINK = payload.canva_invite_link.strip()
         
     return {"status": "success", "message": "System parameters updated successfully"}
 
@@ -354,6 +359,7 @@ def admin_dashboard(request: Request, username: str = Depends(authenticate_admin
     active_reward_target = int(cfg.get("paid_referrals_for_reward", settings.PAID_REFERRALS_FOR_REWARD))
     active_max_seats = int(cfg.get("max_seats", settings.MAX_SEATS))
     active_grace_days = int(cfg.get("date_grace_days", settings.DATE_GRACE_DAYS))
+    active_canva_link = cfg.get("canva_invite_link", settings.CANVA_INVITE_LINK)
     
     pct_claimed = min(100.0, (stats["claimed_seats"] / active_max_seats) * 100) if active_max_seats > 0 else 0
 
@@ -1049,6 +1055,15 @@ def admin_dashboard(request: Request, username: str = Depends(authenticate_admin
                             <label class="block text-xs font-medium text-gray-300 mb-1">Target BaridiMob RIP Account</label>
                             <input type="text" id="cfg_target_rip" required value="{active_rip}" 
                                 class="w-full bg-gray-950 border border-gray-800 rounded-lg px-3 py-2 text-sm text-white font-mono focus:outline-none focus:border-teal-500">
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-medium text-gray-300 mb-1">
+                                <i class="fa-solid fa-link text-purple-400"></i> Canva Edu Team Invite Link
+                            </label>
+                            <input type="url" id="cfg_canva_invite_link" placeholder="https://www.canva.com/brand/join?token=..." value="{active_canva_link}" 
+                                class="w-full bg-gray-950 border border-gray-800 rounded-lg px-3 py-2 text-sm text-white font-mono focus:outline-none focus:border-teal-500">
+                            <span class="text-[10px] text-gray-500 block mt-1">When set, paying users automatically receive this invite link to join Canva in 5 seconds.</span>
                         </div>
 
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1798,7 +1813,8 @@ def admin_dashboard(request: Request, username: str = Depends(authenticate_admin
                 required_channel: document.getElementById('cfg_required_channel').value.trim(),
                 paid_referrals_for_reward: parseInt(document.getElementById('cfg_reward_target').value),
                 max_seats: parseInt(document.getElementById('cfg_max_seats').value),
-                date_grace_days: parseInt(document.getElementById('cfg_date_grace_days').value)
+                date_grace_days: parseInt(document.getElementById('cfg_date_grace_days').value),
+                canva_invite_link: document.getElementById('cfg_canva_invite_link').value.trim()
             }};
 
             const btn = document.getElementById('btnSaveSettings');

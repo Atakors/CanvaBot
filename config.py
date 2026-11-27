@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     
     # Seat & Referral Policy
     MAX_SEATS: int = Field(default=500, description="Maximum total Canva seats available")
+    CANVA_INVITE_LINK: str = Field(default="", description="Direct Canva Edu team invite link (e.g. https://www.canva.com/brand/join?token=...)")
     PAID_REFERRALS_FOR_REWARD: int = Field(default=5, description="Number of paid referrals required to earn a reward")
     REWARD_DESCRIPTION: str = Field(default="Exclusive Freebie Gift / Digital Pack", description="Description of the 5-paid-invites reward")
     

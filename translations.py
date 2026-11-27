@@ -19,6 +19,11 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "fr": "🎁 Programme d'Affiliation (5 Payants = Cadeau)",
         "en": "🎁 Affiliate Rewards (5 Paid Invites = Freebie)"
     },
+    "btn_join_canva": {
+        "ar": "🎨 انضم إلى فريق Canva الآن",
+        "fr": "🎨 Rejoindre l'équipe Canva maintenant",
+        "en": "🎨 Join Canva Team Now"
+    },
     "btn_status": {
         "ar": "📊 حالة حسابي",
         "fr": "📊 Mon Statut",
@@ -330,6 +335,41 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
             "You will receive an official invitation email directly from Canva. "
             "Accept it in your inbox to access Canva!\n\n"
             "🎁 *Your Affiliate Rewards program is now active!* Click the rewards button below."
+        )
+    },
+    "seat_confirmed_card_instant": {
+        "ar": (
+            "🎉 *تم تفعيل مقعدك في Canva بنجاح!* 🚀\n"
+            "━━━━━━━━━━━━━━━━━━━\n"
+            "• *إيميل كانفا المسجل*: `{email}`\n"
+            "• *رقم المقعد*: `#{seat_num} من {max_seats}`\n"
+            "• *الحالة*: مفعل فوراً عبر الرابط 🔗\n\n"
+            "✨ *اضغط على الزر بالأسفل للانضمام مباشرة إلى فريق Canva الخاص بك:* 👇\n\n"
+            "🔗 [رابط الانضمام إلى Canva]({link})\n\n"
+            "⚠️ *تنبيه*: هذا الرابط خاص بك حصرياً لتفعيل مقعدك، يرجى عدم مشاركته.\n\n"
+            "🎁 *برنامج الأرباح والمكافآت متاح لك الآن*! شارك رابط إحالتك واكسب هدايا حصرية."
+        ),
+        "fr": (
+            "🎉 *VOTRE ACCÈS CANVA EST ACTIVÉ !* 🚀\n"
+            "━━━━━━━━━━━━━━━━━━━\n"
+            "• *E-mail Canva* : `{email}`\n"
+            "• *Numéro de place* : `#{seat_num} sur {max_seats}`\n"
+            "• *Statut* : Activé instantanément via le lien 🔗\n\n"
+            "✨ *Cliquez sur le bouton ci-dessous pour rejoindre l'équipe Canva directement :* 👇\n\n"
+            "🔗 [Lien d'invitation Canva]({link})\n\n"
+            "⚠️ *Important* : Ce lien vous est strictement réservé pour activer votre place.\n\n"
+            "🎁 *Programme d'Affiliation débloqué* ! Partagez votre lien de parrainage et gagnez des cadeaux."
+        ),
+        "en": (
+            "🎉 *YOUR CANVA ACCESS IS ACTIVATED!* 🚀\n"
+            "━━━━━━━━━━━━━━━━━━━\n"
+            "• *Canva Email*: `{email}`\n"
+            "• *Seat Number*: `#{seat_num} of {max_seats}`\n"
+            "• *Status*: Instantly Activated via Link 🔗\n\n"
+            "✨ *Click the button below to join the Canva Team directly:* 👇\n\n"
+            "🔗 [Canva Team Invite Link]({link})\n\n"
+            "⚠️ *Notice*: This invite link is exclusively reserved for you to claim your seat.\n\n"
+            "🎁 *Affiliate Rewards unlocked*! Share your referral link and earn exclusive freebies."
         )
     },
 

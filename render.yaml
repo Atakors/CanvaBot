@@ -32,6 +32,8 @@ services:
         value: "1"
       - key: MAX_SEATS
         value: "500"
+      - key: CANVA_INVITE_LINK
+        sync: false
       - key: REQUIRED_REFERRALS
         value: "5"
       - key: DATABASE_PATH

@@ -104,6 +104,19 @@ def get_channel_link() -> str:
     return "https://t.me/"
 
 
+def get_canva_invite_link() -> Optional[str]:
+    """Retrieves active Canva Edu team invite link from DB or settings."""
+    try:
+        db_link = db.get_config_value("canva_invite_link")
+        if db_link and db_link.strip().startswith("http"):
+            return db_link.strip()
+    except Exception:
+        pass
+    if settings.CANVA_INVITE_LINK and settings.CANVA_INVITE_LINK.strip().startswith("http"):
+        return settings.CANVA_INVITE_LINK.strip()
+    return None
+
+
 def setup_bot_commands():
     """Configures Telegram native menu commands."""
     try:
@@ -478,6 +491,9 @@ def show_status_screen(chat_id: int, user: dict):
         extra_hint=extra_hint
     )
     markup = types.InlineKeyboardMarkup(row_width=1)
+    canva_link = get_canva_invite_link()
+    if canva_link and status == "INVITED":
+        markup.add(types.InlineKeyboardButton(t("btn_join_canva", lang), url=canva_link))
     if status in ["NEW", "AWAITING_RECEIPT"]:
         markup.add(types.InlineKeyboardButton(t("btn_pay", lang), callback_data="cb_paid"))
     else:
@@ -758,33 +774,54 @@ def handle_text_messages(message: types.Message):
             bot.reply_to(message, t("all_seats_taken", lang))
             return
 
-        # Save email and transition to PENDING_INVITE
+        # Save email and update stats
         db.set_user_email(user_id, email)
         updated_stats = db.get_system_stats()
-
         seat_num = updated_stats["claimed_seats"]
-        confirm_text = t(
-            "seat_confirmed_card",
-            lang,
-            email=email,
-            seat_num=seat_num,
-            max_seats=settings.MAX_SEATS
-        )
-        markup = types.InlineKeyboardMarkup(row_width=1)
-        markup.add(
-            types.InlineKeyboardButton(t("btn_affiliate", lang), callback_data="cb_referral"),
-            types.InlineKeyboardButton(t("btn_back_menu", lang), callback_data="cb_menu")
-        )
+
+        canva_link = get_canva_invite_link()
+        if canva_link:
+            # Mark user as INVITED immediately since invite link is delivered
+            db.mark_user_as_invited(user_id)
+            confirm_text = t(
+                "seat_confirmed_card_instant",
+                lang,
+                email=email,
+                seat_num=seat_num,
+                max_seats=settings.MAX_SEATS,
+                link=canva_link
+            )
+            markup = types.InlineKeyboardMarkup(row_width=1)
+            markup.add(
+                types.InlineKeyboardButton(t("btn_join_canva", lang), url=canva_link),
+                types.InlineKeyboardButton(t("btn_affiliate", lang), callback_data="cb_referral"),
+                types.InlineKeyboardButton(t("btn_back_menu", lang), callback_data="cb_menu")
+            )
+        else:
+            confirm_text = t(
+                "seat_confirmed_card",
+                lang,
+                email=email,
+                seat_num=seat_num,
+                max_seats=settings.MAX_SEATS
+            )
+            markup = types.InlineKeyboardMarkup(row_width=1)
+            markup.add(
+                types.InlineKeyboardButton(t("btn_affiliate", lang), callback_data="cb_referral"),
+                types.InlineKeyboardButton(t("btn_back_menu", lang), callback_data="cb_menu")
+            )
         bot.reply_to(message, confirm_text, reply_markup=markup)
 
         # Notify Admin on Telegram
         if settings.ADMIN_ID and settings.ADMIN_ID != 0:
+            link_note = " (Canva Edu Link Delivered! ⚡)" if canva_link else ""
             admin_alert = (
-                f"🔔 *New Canva Seat Reserved!*\n"
+                f"🔔 *New Canva Seat Activated{link_note}*\n"
                 f"• User: @{message.from_user.username or 'N/A'} (`{user_id}`)\n"
                 f"• Email: `{email}`\n"
                 f"• Method: PAID\n"
-                f"• Total Seats Claimed: `{seat_num}/{settings.MAX_SEATS}`"
+                f"• Total Seats Claimed: `{seat_num}/{settings.MAX_SEATS}`\n"
+                f"• Remaining Available: `{updated_stats['remaining_seats']}`"
             )
             try:
                 bot.send_message(settings.ADMIN_ID, admin_alert)
@@ -1065,6 +1102,90 @@ def handle_deliver_reward_command(message: types.Message):
         bot.send_message(user_id, msg)
     except Exception as e:
         logger.warning(f"Could not notify user of reward delivery: {e}")
+
+
+@bot.message_handler(commands=["set_link"])
+def handle_set_link_command(message: types.Message):
+    """Sets or updates the Canva Edu team invite link."""
+    if not is_admin(message.from_user.id):
+        bot.reply_to(message, "⛔ Admin only.")
+        return
+
+    args = message.text.split(maxsplit=1)
+    if len(args) < 2:
+        current_link = get_canva_invite_link() or "Not configured"
+        bot.reply_to(
+            message,
+            f"🔗 *Current Canva Edu Link*:\n`{current_link}`\n\n"
+            "💡 *To update*: `/set_link https://www.canva.com/brand/join?token=...`"
+        )
+        return
+
+    new_link = args[1].strip()
+    if not (new_link.startswith("http://") or new_link.startswith("https://")):
+        bot.reply_to(message, "❌ Invalid URL! Please provide a valid link starting with `https://`.")
+        return
+
+    db.set_config_value("canva_invite_link", new_link)
+    settings.CANVA_INVITE_LINK = new_link
+    bot.reply_to(
+        message,
+        f"✅ *Canva Edu Team Invite Link Updated Successfully!*\n\n"
+        f"🔗 `{new_link}`\n\n"
+        "⚡ *Instant Auto-Unlock is now ACTIVE*: Any user who pays will automatically receive this link and can join Canva in 5 seconds."
+    )
+
+
+@bot.message_handler(commands=["link"])
+def handle_link_command(message: types.Message):
+    """Displays the active Canva Edu invite link."""
+    if not is_admin(message.from_user.id):
+        bot.reply_to(message, "⛔ Admin only.")
+        return
+
+    link = get_canva_invite_link()
+    stats = db.get_system_stats()
+    if link:
+        bot.reply_to(
+            message,
+            f"🔗 *Active Canva Edu Invite Link*:\n`{link}`\n\n"
+            f"📊 *Seat Capacity*: `{stats['claimed_seats']} / {settings.MAX_SEATS}` claimed "
+            f"(`{stats['remaining_seats']}` available).\n\n"
+            "💡 To update: `/set_link <new_url>`"
+        )
+    else:
+        bot.reply_to(
+            message,
+            "⚠️ No Canva Edu invite link is currently configured.\n\n"
+            "Users currently enter the queue for manual batch CSV upload.\n"
+            "To enable instant auto-unlock, set your link using:\n"
+            "`/set_link https://www.canva.com/brand/join?token=...`"
+        )
+
+
+@bot.message_handler(commands=["set_seats"])
+def handle_set_seats_command(message: types.Message):
+    """Sets the maximum seat limit."""
+    if not is_admin(message.from_user.id):
+        bot.reply_to(message, "⛔ Admin only.")
+        return
+
+    args = message.text.split(maxsplit=1)
+    if len(args) < 2 or not args[1].strip().isdigit():
+        bot.reply_to(message, f"Usage: `/set_seats 500` (Current: `{settings.MAX_SEATS}`)")
+        return
+
+    new_seats = int(args[1].strip())
+    db.set_config_value("max_seats", str(new_seats))
+    settings.MAX_SEATS = new_seats
+    stats = db.get_system_stats()
+    bot.reply_to(
+        message,
+        f"✅ *Maximum Seat Limit Updated!*:\n"
+        f"• New Max Seats: `{new_seats}`\n"
+        f"• Claimed Seats: `{stats['claimed_seats']}`\n"
+        f"• Remaining Available: `{stats['remaining_seats']}`"
+    )
 
 
 @bot.message_handler(commands=["reset_system"])
